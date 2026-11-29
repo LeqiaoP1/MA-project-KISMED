@@ -21,7 +21,7 @@
 - `code/configs/`: Baseline parameters loaded as argparse defaults (`-c/--config`). Explicit CLI flags take precedence.
 - `code/notes/spec/`: Reverse-engineered system contracts (`01_data_pipeline.md`, `02_model_architecture.md`, `03_engine_and_loss.md`). Regenerate directly from code using `python code/scripts/project/write_specs.py`.
 - `code/notes/design/`: Architecture Decision Records (`ADR-NNN-<slug>.md`) indexed by `code/notes/design/README.md`; every active research aspect is governed by one ADR, and superseded ADRs move to `code/notes/design/archive/`.
-- `code/notes/plan/`: Roadmap of record, split by scope — `experiments/` holds training-run protocols (configs, fold orchestration, gates); `features/` holds code implementation plans (`ADR-NNN-<slug>-plan.md`) paired 1-to-1 with active `design/ADR-*` records (superseded plans move to `features/archive/`). Measured outcomes land in `code/notes/eval/`, never in a plan.
+- `code/notes/plan/`: Roadmap of record, split by scope — `experiments/` holds training-run protocols (configs, fold orchestration, gates; superseded protocols move to `experiments/archive/`); `features/` holds code implementation plans (`ADR-NNN-<slug>-plan.md`) paired 1-to-1 with active `design/ADR-*` records (superseded plans move to `features/archive/`). Measured outcomes land in `code/notes/eval/`, never in a plan.
 - `report/`: Academic LaTeX files (`report/TUDaThesis/`). Do not modify during routine code edits.
 - `data/`, `docs/`, `models/initial/`: Read-only.
 

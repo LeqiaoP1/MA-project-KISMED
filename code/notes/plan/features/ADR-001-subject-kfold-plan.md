@@ -142,7 +142,7 @@ carrying one fails to load (that is the migration alarm).
 | P4 | `run_pretrain.py` val role, pinned masks | Stage 2 val loss reproducible twice; same digest as Stage 3 |
 | P5 | four HPC configs, one `submit_sweep.sh` | `grep -r 'n_folds\|use_small_val\|split_role\|val_subject\|train_ratio\|pretrain_split' code/configs code/scripts` empty |
 | P6 | `run_evaluate_kfold.py` gate | pooling refuses dev-smoke, single-fold or mixed-partition input |
-| P7 | spec 01/04/05, GLOSSARY, checklist, `TirROI_Resp_plan.md` (`code/notes/plan/experiments/`), delete retired tests | docs use the ADR vocabulary only |
+| P7 | spec 01/04/05, GLOSSARY, checklist, `TirROI_Resp_plan.md` (`code/notes/plan/experiments/archive/`), delete retired tests | docs use the ADR vocabulary only |
 | P8 | pilots: determinism (two val passes byte-identical) and cost (`eval_freq × cost ≤ 5%`, VRAM `< 5%`) | measured numbers recorded below |
 | P9 | Stage 2 ×5, Stage 3 ×5, test ×5, pool; then the Criterion 5 study | headline sweep unchanged by the study |
 
@@ -195,8 +195,8 @@ stays `fixed_epoch`.
 `test_config_loading.py`, `test_visualize_pretrain.py` are deleted with their code.
 
 **Void, kept as historical records only:** `output/finetune/resp_tir_roi_hpc*`,
-`output/pretrain/stage2_hpc_tir_roi_resp*`, `eval/tir_resp/resp_5fold_cv.md`,
-`eval/tir_resp/resp_5fold_cv_96respgrid.md` — 80/0/20 with no val role, no
+`output/pretrain/stage2_hpc_tir_roi_resp*`, `eval/archive/tir_resp/resp_5fold_cv.md`,
+`eval/archive/tir_resp/resp_5fold_cv_96respgrid.md` — 80/0/20 with no val role, no
 recorded selection rule, a `L_time` predating the Huber term, and a partition
 built from filtered subjects.
 

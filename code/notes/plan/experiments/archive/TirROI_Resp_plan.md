@@ -1,4 +1,12 @@
-# TIR-ROI → Respiration — plan of record
+# TIR-ROI → Respiration — plan of record *(Archived)*
+
+> **Status: Archived (2026-11-29) — Superseded.**
+> This legacy 100 Hz / fixed-ratio masking (`stage2_hpc_tir_roi_resp.yaml`) plan is retained
+> read-only for provenance and **must not be executed from**. Its contracts, objectives, and
+> run protocols are superseded by:
+> - **Design contracts**: [`ADR-001`](../../../design/ADR-001-subject-disjoint-split-and-selection.md), [`ADR-003`](../../../design/ADR-003-resp-session-cache-artefact.md), [`ADR-007`](../../../design/ADR-007-two-stream-anatomy-aware-constant-budget-masking.md), [`ADR-008`](../../../design/ADR-008-composite-objective-and-cross-modal-alignment.md), [`ADR-009`](../../../design/ADR-009-resp-waveform-evaluation-protocol.md) (which also retired amplitude gate A3), [`ADR-011`](../../../design/ADR-011-landmark-roi-geometry-and-tir-cache.md), [`ADR-013`](../../../design/ADR-013-visual-clip-and-masked-cube-normalization.md), and [`ADR-017`](../../../design/ADR-017-masked-span-physio-placement.md).
+> - **Active experiment run protocols**: [`exp_20261127_adr017_tir_resp_masked_span.md`](../exp_20261127_adr017_tir_resp_masked_span.md), [`exp_20261128_adr007_tir_resp_pure_mse.md`](../exp_20261128_adr007_tir_resp_pure_mse.md), and [`exp_20261129_adr008_weight_sweep.md`](../exp_20261129_adr008_weight_sweep.md).
+> - **Measured outcomes**: historical lineage under [`code/notes/eval/archive/tir_resp/`](../../../eval/archive/tir_resp/); active 2-stream baselines under [`code/notes/eval/baselines/tir_resp/`](../../../eval/baselines/tir_resp/README.md).
 
 > **Scope.** The `tir_roi` / `tir_roi_resp` lineage: thermal face-ROI video in,
 > respiration waveform out.
@@ -214,7 +222,7 @@ otherwise leaves no epoch lines).
 
 | topic | document |
 |---|---|
-| this plan | `code/notes/plan/experiments/TirROI_Resp_plan.md` |
+| this plan (archived) | `code/notes/plan/experiments/archive/TirROI_Resp_plan.md` |
 | ROI square box / rescale / motion gate — build order | `code/notes/plan/features/ADR-011-landmark-roi-geometry-and-tir-cache-plan.md` |
 | respiration label contract (validity mask, per-run DC, grid) | `design/ADR-003-resp-session-cache-artefact.md` |
 | respiration label build order | `code/notes/plan/features/ADR-003-resp-session-cache-plan.md` |

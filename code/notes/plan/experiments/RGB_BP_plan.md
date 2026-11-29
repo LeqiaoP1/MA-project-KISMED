@@ -281,7 +281,7 @@ names the decision, so the gap is visible instead of implicit.
 | D1 | **BP-specific physical-basis note** — which waveform properties are claimed (rate, phase, amplitude, morphology) and at what bandwidth | §6/G5 is unanswerable without it; the rPPG gate covers detection, not morphology | new note in `code/notes/design/` |
 | D2 | **Sliding-window CHROM/POS** as the reference extractor | the measured ceiling (skill +0.278) is estimator-bound, so a model result is compared against an under-powered baseline | new note in `code/notes/design/` |
 | D3 | **Deployable amplitude calibration** | every amplitude number today is oracle-calibrated | new note in `code/notes/design/` |
-| D4 | **RGB fold assignment** | `utils/splits.py::subject_folds` splits sorted ids into contiguous blocks, which confounds fold with sex/cohort (`eval/tir_resp/resp_t3_spread_sources.md` §2) | `design/ADR-001-subject-disjoint-split-and-selection.md` |
+| D4 | **RGB fold assignment** | `utils/splits.py::subject_folds` splits sorted ids into contiguous blocks, which confounds fold with sex/cohort (`eval/archive/tir_resp/resp_t3_spread_sources.md` §2) | `design/ADR-001-subject-disjoint-split-and-selection.md` |
 
 ---
 

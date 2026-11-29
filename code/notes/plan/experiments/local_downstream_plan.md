@@ -359,7 +359,7 @@ combination makes the weight transfer exact (150 tensors, and `heads.resp` ->
 `waveform_head` verbatim). Launch it with
 `python -u runners/run_waveform.py -c configs/finetune/resp_tir_roi_local.yaml`;
 for the leave-one-subject-out sweep add `--val_subject F001|F002|F003|F004` and a
-per-fold `--output_dir`. Full record: `TirROI_Resp_plan.md` §3 and §8.
+per-fold `--output_dir`. Historical record (archived): `code/notes/plan/experiments/archive/TirROI_Resp_plan.md` §3 and §8.
 | `configs/pretrain/stage2_local_pretrained.yaml` | geometry source of truth (`stage2_local_scratch.yaml` = twin) |
 | `scripts/local/waveform_local.sh` | **new** launcher (`TARGET` switch) |
 | `core/waveform_model.py` | `MultiModalWaveformRegressor` (:75-155), `build_waveform_model` (:253-298), `load_stage2_encoder` (:301-390) → head transfer |

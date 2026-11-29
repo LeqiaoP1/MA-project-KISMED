@@ -21,6 +21,7 @@ DESIGN_DIR = REPO_ROOT / 'code' / 'notes' / 'design'
 DESIGN_ARCHIVE_DIR = DESIGN_DIR / 'archive'
 FEATURES_DIR = REPO_ROOT / 'code' / 'notes' / 'plan' / 'features'
 FEATURES_ARCHIVE_DIR = FEATURES_DIR / 'archive'
+EXPERIMENTS_ARCHIVE_DIR = REPO_ROOT / 'code' / 'notes' / 'plan' / 'experiments' / 'archive'
 PLAN_README = REPO_ROOT / 'code' / 'notes' / 'plan' / 'README.md'
 DESIGN_README = DESIGN_DIR / 'README.md'
 
@@ -53,6 +54,8 @@ UNARCHIVED_MOVED_PATTERNS = (
     re.compile(r'design/(?!archive/)ADR-005-asymmetric-multimodal-masking-3streams\.md'),
     re.compile(r'features/(?!archive/)ADR-002-constant-budget-masking-plan\.md'),
     re.compile(r'features/(?!archive/)ADR-005-asymmetric-multimodal-masking-3streams-plan\.md'),
+    re.compile(r'experiments/(?!archive/)TirROI_Resp_plan\.md'),
+    re.compile(r'(?<!output/)eval/(?!archive/)tir_resp/'),
 )
 
 
@@ -144,6 +147,12 @@ def test_g3_design_and_plan_registries_are_synchronized():
         for archived in sorted(DESIGN_ARCHIVE_DIR.glob('*.md')):
             assert f'archive/{archived.name}' in design_readme, (
                 f'archive/{archived.name} missing from code/notes/design/README.md'
+            )
+
+    if EXPERIMENTS_ARCHIVE_DIR.exists():
+        for archived in sorted(EXPERIMENTS_ARCHIVE_DIR.glob('*.md')):
+            assert f'experiments/archive/{archived.name}' in plan_readme, (
+                f'experiments/archive/{archived.name} missing from code/notes/plan/README.md'
             )
 
 

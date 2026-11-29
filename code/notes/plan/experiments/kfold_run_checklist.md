@@ -1,15 +1,26 @@
 # K-fold run checklist — pre-flight, launch, and verdict gates
 
-> **Status: runbook (2026-11-19).** Executable order of operations for a full
-> `Stage-2 -> Stage-3 -> test -> pooled k-fold` run. It defines no intent.
+> **Historical runbook — NOT executable for Stage 2.** This runbook documents the
+> retired 96 px / 100 Hz fixed-arm lineage (`configs/pretrain/stage2_hpc_tir_roi_resp.yaml`),
+> retired under ADR-002/ADR-007 (`ConstantBudgetApportioner._validate` now serves the
+> ADR-007 1000 Hz one-visual policy); kept only as the `STAGE2_HPC` parsed geometry fixture
+> in `code/tests/test_config_loading.py` — do not revive (`ADR-007` plan §1).
+> Active two-stream `tir,resp` Stage-2 arms are
+> `configs/pretrain/stage2_budget_tir_resp_2stream_anatomy.yaml` (pure MSE) and
+> `configs/pretrain/stage2_budget_tir_resp_2stream_anatomy_adr008.yaml` (composite default),
+> governed by `code/notes/plan/experiments/exp_20261127_adr017_tir_resp_masked_span.md`,
+> `exp_20261128_adr007_tir_resp_pure_mse.md`, and `exp_20261129_adr008_weight_sweep.md`.
+>
+> **Status: runbook (2026-11-19).** Order of operations for the retired
+> `Stage-2 -> Stage-3 -> test -> pooled k-fold` lineage. It defines no intent.
 > Authority: `code/notes/spec/` (what it must be) ->
 > `code/notes/design/ADR-001-subject-disjoint-split-and-selection.md` and
 > `code/notes/design/ADR-009-resp-waveform-evaluation-protocol.md` (intent) ->
-> `code/notes/plan/experiments/TirROI_Resp_plan.md` (code placement) ->
+> `code/notes/plan/experiments/archive/TirROI_Resp_plan.md` (historical TIR-ROI code placement; superseded by `ADR-007`/`ADR-008`/`ADR-009`/`ADR-017` — see the banner in `experiments/archive/TirROI_Resp_plan.md`) ->
 > `code/notes/eval/archive/tir_resp/resp_5fold_cv.md` (measured facts).
 > Where this file disagrees with any of them, they win.
 >
-> Baseline: `configs/pretrain/stage2_hpc_tir_roi_resp.yaml` (96 px) +
+> Retired baseline documented below: `configs/pretrain/stage2_hpc_tir_roi_resp.yaml` (96 px) +
 > `configs/finetune/resp_tir_roi_hpc.yaml`, `K = 5`, roles 70/10/20 read from
 > `<exp_root>/fold<k>/partition.json`, `val_select = fixed_epoch`. There is no
 > Option A/B and no fold-count flag (ADR-001 D2/D5). Copy-paste commands assume
