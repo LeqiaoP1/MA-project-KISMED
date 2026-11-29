@@ -13,8 +13,8 @@ Rules of thumb:
 
 - A document that names configs, `sbatch`/CLI invocations and fold orchestration
   belongs in `experiments/`.
-- A superseded training-run protocol moves to `experiments/archive/` with a
-  `Status: Archived — Superseded by …` banner and a registry line here;
+- A superseded or deferred training-run protocol moves to `experiments/archive/` with a
+  `Status: Archived — Superseded / Deferred` banner and a registry line here;
   archived protocols are read-only and never launched.
 - Every file directly under `features/` MUST follow `ADR-NNN-<slug>-plan.md` and
   map 1-to-1 to an active `../design/ADR-NNN-<slug>.md` contract (enforced by
@@ -28,7 +28,6 @@ Rules of thumb:
 
 | document | scope |
 |---|---|
-| [`experiments/RGB_BP_plan.md`](experiments/RGB_BP_plan.md) | thesis plan of record for the RGB → BP/RESP waveform cascade (work items W1–W7) |
 | [`experiments/kfold_run_checklist.md`](experiments/kfold_run_checklist.md) | retired five-fold runbook for the 96 px / 100 Hz fixed-arm lineage (historical; superseded by `exp_20261127..29`) |
 | [`experiments/local_downstream_plan.md`](experiments/local_downstream_plan.md) | local 64 px Stage-3 setup record (BP and RESP branches) |
 | [`experiments/exp_20261121_fourstream_vits_random.md`](experiments/exp_20261121_fourstream_vits_random.md) | four-stream ViT-Small random-init Stage-2 baseline run protocol |
@@ -38,7 +37,7 @@ Rules of thumb:
 | [`experiments/exp_20261129_adr008_weight_sweep.md`](experiments/exp_20261129_adr008_weight_sweep.md) | ADR-008 Fold-0 Stage-2 loss-weight OFAT sweep ($\gamma$, $\lambda_{\text{resp}}$, $\lambda_{\text{align}}$) with `val`-only selection |
 | [`experiments/exp_template.md`](experiments/exp_template.md) | standard template for new experiment run protocols (`EXP-YYYYMMDD-SEQ`) |
 
-*(Superseded experiment plans are preserved read-only in [`experiments/archive/`](experiments/archive/): [`experiments/archive/TirROI_Resp_plan.md`](experiments/archive/TirROI_Resp_plan.md), superseded by `ADR-007`/`ADR-008`/`ADR-009`/`ADR-017` — see the banner in `experiments/archive/TirROI_Resp_plan.md`.)*
+*(Archived experiment plans are preserved read-only in [`experiments/archive/`](experiments/archive/): [`experiments/archive/TirROI_Resp_plan.md`](experiments/archive/TirROI_Resp_plan.md), superseded by `ADR-007`/`ADR-008`/`ADR-009`/`ADR-017` — see the banner in `experiments/archive/TirROI_Resp_plan.md`; and [`experiments/archive/RGB_BP_plan.md`](experiments/archive/RGB_BP_plan.md), deferred pre-ADR legacy plan — see the banner in `experiments/archive/RGB_BP_plan.md`.)*
 
 ## Features (implementation plans — 1-to-1 with `design/ADR-*`)
 

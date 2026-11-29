@@ -129,14 +129,11 @@ sig_kernel: 16
 pos_init: sincos3d                 # 3-D (t,h,w) sincos for the video positions
                                    # + the same 1-D temporal sincos for physio
 
-# ---- masking: NONE DECLARED (arm RETIRED under ADR-002) --------------------
-# This arm declares ONE visual stream (streams: rgb,bp) because the rgb_roi
-# data_set serves only the RGB camera. The constant-budget policy requires
-# exactly two visual streams (ADR-002 contract 5: a single visual stream caps at
-# 225 tokens and cannot supply the 350-token Mode-1 budget), so
-# build_pretraining_model refuses it. Kept as the record of the runs this file
-# produced; the live arm is
-# configs/pretrain/stage2_budget_tir_roi_resp_rgb2d.yaml.
+# ---- masking: NONE DECLARED (arm RETIRED / DEFERRED) -----------------------
+# Retired as a run target under ADR-007 (no explicit budget block => default
+# n_budget=350 is not divisible by T=31; standalone RGB -> BP lineage is
+# deferred in code/notes/plan/experiments/archive/RGB_BP_plan.md).
+# Current active Stage-2 arms: see code/notes/plan/README.md.
 
 # ---------------------------------------------------------------------- loss
 signal_weight: 0.5                 # lambda for every physio stream (visual 1.0)

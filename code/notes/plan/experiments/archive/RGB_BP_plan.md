@@ -1,13 +1,28 @@
-# RGB → Arterial BP — plan of record
+# RGB → Arterial BP — plan of record *(Archived — Deferred)*
 
-> **Scope.** The visible-light lineage: RGB face video in, arterial blood-pressure
+> **Status: Archived (2026-11-29) — Deferred (pre-ADR legacy plan).**
+> Historical Stage-3 runs from this lineage exist and are referenced in
+> [`ADR-015`](../../../design/ADR-015-stage3-waveform-regression-and-joint-loss.md) (`bp_rgb_roi_local.yaml`);
+> however, the legacy Stage-2 arm that produced their checkpoints (`stage2_local_rgb_roi_bp.yaml`,
+> `rgb_roi` / `bp4d_canonical` / raw 100 Hz `BP_mmHg.txt` / fixed-ratio masking) **can no longer be
+> rebuilt under the active architecture** (default `n_budget=350` fails `ConstantBudgetApportioner`
+> feasibility for `T=31` under `ADR-007`), and no active ADR or `EXP-*` run protocol currently
+> governs a standalone `rgb → bp` study. This file is preserved read-only for provenance and
+> **must not be executed from**.
+> - **Active research track**: two-stream `tir,resp` under [`ADR-007`](../../../design/ADR-007-two-stream-anatomy-aware-constant-budget-masking.md) / [`ADR-008`](../../../design/ADR-008-composite-objective-and-cross-modal-alignment.md) / [`ADR-017`](../../../design/ADR-017-masked-span-physio-placement.md); multi-camera fusion [`ADR-006`](../../../design/ADR-006-three-regime-virtual-sensing-masking.md) is `Deferred`.
+> - **Modern building blocks if RGB → BP is revived later**: [`ADR-001`](../../../design/ADR-001-subject-disjoint-split-and-selection.md) (subject-disjoint splits), [`ADR-004`](../../../design/ADR-004-bp-session-cache-artefact.md) (1000 Hz `bp_artefact` session cache), [`ADR-012`](../../../design/ADR-012-rgb2d-native-memmap-roi-cache.md) (`rgb2d` native memmap ROI cache), [`ADR-013`](../../../design/ADR-013-visual-clip-and-masked-cube-normalization.md) (visual input norm), and [`ADR-014`](../../../design/ADR-014-stage2-multimae-early-token-mixing-architecture.md) / [`ADR-015`](../../../design/ADR-015-stage3-waveform-regression-and-joint-loss.md) (Stage-2/3 backbones). Any revival requires a new `1000 Hz` `rgb2d,bp` Stage-2 config, a BP evaluation ADR, and a new `EXP-*` protocol.
+> - **Archived rPPG evidence**: [`code/notes/eval/archive/rgb_bp/FINDINGS.md`](../../../eval/archive/rgb_bp/FINDINGS.md).
+
+> **Original Scope & State (pre-archive snapshot; superseded by banner above).**
+> The visible-light lineage: RGB face video in, arterial blood-pressure
 > waveform out (and respiration out of the same encoder, as the second branch).
-> **This is the only plan for this study.** *Why* a component exists is in
+> ~~This is the only plan for this study.~~ *Why* a component exists is in
 > `code/notes/design/`; *what it measured* is in `code/notes/eval/`; the build
 > order for an individual change is the child plan listed in §10.
-> **State.** Front end, datasets, runners, metrics and configs are implemented;
-> the external rPPG gate is measured (§5); **no Stage-2/3 run of this lineage
-> exists yet** (§7 W2 is the first one).
+> **State at time of writing:** Front end, datasets, runners, metrics and configs
+> were implemented; the external rPPG gate was measured (§5); ~~no Stage-2/3 run of
+> this lineage exists yet~~ (*superseded 2026-11:* historical Stage-3 runs were later
+> shipped — see the banner above and `ADR-015` §5).
 
 ---
 
@@ -289,7 +304,7 @@ names the decision, so the gap is visible instead of implicit.
 
 | topic | document |
 |---|---|
-| this plan | `code/notes/plan/experiments/RGB_BP_plan.md` |
+| this plan (archived — deferred) | `code/notes/plan/experiments/archive/RGB_BP_plan.md` |
 | local 64 px two-branch setup (commands, checkpoint, lineage lock) | `code/notes/plan/experiments/local_downstream_plan.md` |
 | k-fold rollout | `code/notes/plan/features/ADR-001-subject-kfold-plan.md` |
 | AMP rollout | `code/notes/plan/features/ADR-016-mixed-precision-and-ddp-accumulation-plan.md` |

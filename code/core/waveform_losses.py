@@ -1,8 +1,8 @@
 """Stage-3 waveform supervision losses (Spatio-Temporal-Spectral joint loss).
 
 Implements the unified loss of the Stage-3 design
-(``code/notes/design/ADR-015-stage3-waveform-regression-and-joint-loss.md``; plan entry in
-``code/notes/plan/experiments/RGB_BP_plan.md`` §4):
+(``code/notes/design/ADR-015-stage3-waveform-regression-and-joint-loss.md``; historical plan entry in
+``code/notes/plan/experiments/archive/RGB_BP_plan.md`` §4):
 
     L_joint = alpha * L_time + beta * L_Pearson + gamma * L_MR-STFT
 

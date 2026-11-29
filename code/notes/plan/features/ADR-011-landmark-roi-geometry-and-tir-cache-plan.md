@@ -3,8 +3,8 @@
 Status: **IMPLEMENTED** (all six phases landed; kept as the build order of record).
 Scope: the TIR lineage — `data/tir_resp_dataset.py` and `data/roi_cache.py`.
 The RGB lineage keeps the legacy geometry in this change but is bound to the same
-contract when it is ported (*Deferred: the RGB port* — tracked as W4 in
-`code/notes/plan/experiments/RGB_BP_plan.md`).
+contract when it is ported (owned by §"Deferred: the RGB port (contract-locked)"
+below; historical W4 provenance in `code/notes/plan/experiments/archive/RGB_BP_plan.md`).
 
 Contract of record: `code/notes/design/ADR-011-landmark-roi-geometry-and-tir-cache.md`.
 Upstream spec: `code/notes/spec/01_data_pipeline.md` §3.3.

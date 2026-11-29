@@ -12,6 +12,8 @@ Enforces the repository ADR structure (AGENTS.md §1 & §3):
 - G4: Zero dangling references to retired non-ADR design or feature-plan
   filenames remain across active source files, configs, notes, notebooks,
   and thesis sources (``report/``).
+- G5: Archived notes and evaluation records under ``archive/`` carry zero
+  stale links to moved experiment plans.
 """
 from pathlib import Path
 import re
@@ -48,13 +50,18 @@ RETIRED_FILENAMES = (
     'hpc_AMP_implementation.md',
 )
 
+ARCHIVED_EXPERIMENT_PLAN_PATTERNS = (
+    re.compile(r'experiments/(?!archive/)TirROI_Resp_plan\.md'),
+    re.compile(r'experiments/(?!archive/)RGB_BP_plan\.md'),
+)
+
 UNARCHIVED_MOVED_PATTERNS = (
     re.compile(r'design/(?!archive/)SpanMask_PhysioSignals\.md'),
     re.compile(r'design/(?!archive/)ADR-002-asymmetric-multimodal-masking\.md'),
     re.compile(r'design/(?!archive/)ADR-005-asymmetric-multimodal-masking-3streams\.md'),
     re.compile(r'features/(?!archive/)ADR-002-constant-budget-masking-plan\.md'),
     re.compile(r'features/(?!archive/)ADR-005-asymmetric-multimodal-masking-3streams-plan\.md'),
-    re.compile(r'experiments/(?!archive/)TirROI_Resp_plan\.md'),
+    *ARCHIVED_EXPERIMENT_PLAN_PATTERNS,
     re.compile(r'(?<!output/)eval/(?!archive/)tir_resp/'),
 )
 
@@ -154,6 +161,10 @@ def test_g3_design_and_plan_registries_are_synchronized():
             assert f'experiments/archive/{archived.name}' in plan_readme, (
                 f'experiments/archive/{archived.name} missing from code/notes/plan/README.md'
             )
+            head = '\n'.join(_read_utf8(archived).splitlines()[:15])
+            assert 'Status: Archived' in head, (
+                f'Missing "Status: Archived" banner in experiments/archive/{archived.name}'
+            )
 
 
 def test_g4_zero_dangling_references_to_retired_or_unarchived_paths():
@@ -187,3 +198,24 @@ def test_g4_zero_dangling_references_to_retired_or_unarchived_paths():
                         violations.append(f'{path.relative_to(REPO_ROOT)}:{lineno}: {pat.pattern}')
 
     assert not violations, 'Found dangling note references:\n' + '\n'.join(violations)
+
+
+def test_g5_archived_notes_do_not_link_unarchived_experiment_plans():
+    """Ensure archived notes/evals do not carry stale links to moved experiment plans."""
+    archive_roots = (
+        DESIGN_ARCHIVE_DIR,
+        FEATURES_ARCHIVE_DIR,
+        EXPERIMENTS_ARCHIVE_DIR,
+        REPO_ROOT / 'code' / 'notes' / 'eval' / 'archive',
+    )
+    violations = []
+    for root in archive_roots:
+        if not root.exists():
+            continue
+        for path in sorted(root.rglob('*.md')):
+            for lineno, line in enumerate(_read_utf8(path).splitlines(), 1):
+                for pat in ARCHIVED_EXPERIMENT_PLAN_PATTERNS:
+                    if pat.search(line):
+                        violations.append(f'{path.relative_to(REPO_ROOT)}:{lineno}: {pat.pattern}')
+
+    assert not violations, 'Found stale experiment-plan links inside archive/:\n' + '\n'.join(violations)

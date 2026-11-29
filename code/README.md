@@ -1,6 +1,6 @@
 # Thesis codebase — scaffold
 
-Target (`code/notes/plan/experiments/RGB_BP_plan.md`, `code/notes/design/ADR-007-two-stream-anatomy-aware-constant-budget-masking.md`, `code/notes/design/ADR-008-composite-objective-and-cross-modal-alignment.md`):
+Target (`code/notes/design/ADR-007-two-stream-anatomy-aware-constant-budget-masking.md`, `code/notes/design/ADR-008-composite-objective-and-cross-modal-alignment.md`; deferred RGB→BP legacy plan: `code/notes/plan/experiments/archive/RGB_BP_plan.md`):
 contactless **2D RGB / Thermal-IR video → 1D BP / RESP waveform** recovery via a
 3-stage progressive pipeline (space-time init -> multimodal masked pre-training on
 BP4D+ -> task-specific waveform fine-tuning branches).
@@ -541,7 +541,7 @@ see §"Whole-session waveform reconstruction" below. (RESP streams in Stage 2
 *are* implemented — the local configs now train the four streams, see the
 flexible-modalities subsection above.)
 
-## Thesis plan alignment (`code/notes/plan/experiments/RGB_BP_plan.md`)
+## Thesis plan alignment (historical — `code/notes/plan/experiments/archive/RGB_BP_plan.md`, deferred)
 
 > **ADD-ON (not a pipeline stage):** the *AU-occurrence probe* (semantic
 > representation quality, `runners/run_au_probe.py`) is a separate diagnostic

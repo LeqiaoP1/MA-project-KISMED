@@ -2,7 +2,11 @@
 
 Why this exists
 ---------------
-``code/notes/plan/experiments/RGB_BP_plan.md`` §3 locks ONE visual front-end for BOTH stages: the encoder
+One visual front-end is shared across Stage-2 pre-training and Stage-3
+fine-tuning (see ``code/notes/spec/01_data_pipeline.md`` §3.2 for this path;
+the ADR-011 square-doctrine port is still deferred -- ADR-011 plan
+§"Deferred: the RGB port"; historical rationale in
+``code/notes/plan/experiments/archive/RGB_BP_plan.md`` §3): the encoder
 must see the identical input distribution at Stage-2 pre-training and at Stage-3
 fine-tuning, so the RGB preprocessing is a *contract*, not a per-stage choice.
 The stock path (:mod:`data.paired_dataset` + :mod:`data.video_io`) serves the
