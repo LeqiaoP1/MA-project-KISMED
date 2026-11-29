@@ -17,7 +17,9 @@
 #    a checkpoint from this run. Fine-tune it with the matching twin
 #    configs/finetune/resp_tir_roi_hpc.yaml (paired by the sweep's digest check).
 #
-# Procedure of record: code/notes/plan/experiments/TirROI_Resp_plan.md
+# Historical procedure (archived): code/notes/plan/experiments/archive/TirROI_Resp_plan.md
+# Active protocols: code/notes/plan/experiments/exp_20261127_adr017_tir_resp_masked_span.md,
+#   exp_20261128_adr007_tir_resp_pure_mse.md, exp_20261129_adr008_weight_sweep.md
 # Data source: the RAW tree (Thermal/, IRFeatures/, Physiology/Resp_Volts.txt),
 #   i.e. $RAW_DATA_PATH. On Lichtenberg that is $WORK_PROJ/test
 #   (/work/projects/l0003511/test). NOT data/processed/bp4d_canonical.
@@ -140,12 +142,13 @@ rail_touch_v: 9.900                # VOLTS (magnitude): cleaning knob -- drop a
                                    #   label survives. Keep IDENTICAL in Stage 2
                                    #   and Stage 3.
 
-# ---- masking: NONE DECLARED (arm RETIRED under ADR-002) --------------------
-# This arm declares ONE visual stream (streams: tir,resp). The constant-budget
-# policy requires exactly two (ADR-002 contract 5: a single visual stream caps
-# at 225 tokens and cannot supply the 350-token Mode-1 budget), so
-# build_pretraining_model refuses it. Kept as the record of the runs this file
-# produced; the live arm is configs/pretrain/stage2_budget_tir_roi_resp_rgb2d.yaml.
+# ---- masking: NONE DECLARED (arm RETIRED under ADR-002 / ADR-007) ----------
+# Retired as a run target under ADR-002; ADR-007 replaced this 100 Hz arm with
+# the 1000 Hz one-visual anatomy-aware policy (live arms:
+# configs/pretrain/stage2_budget_tir_resp_2stream_anatomy.yaml and
+# configs/pretrain/stage2_budget_tir_resp_2stream_anatomy_adr008.yaml). Kept
+# only as the STAGE2_HPC geometry fixture in tests/test_config_loading.py --
+# do not revive (ADR-007 plan §1).
 
 # ---- loss: per-modality masked MSE (masked positions only) ----
 signal_weight: 0.5

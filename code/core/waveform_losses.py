@@ -1,8 +1,8 @@
 """Stage-3 waveform supervision losses (Spatio-Temporal-Spectral joint loss).
 
 Implements the unified loss of the Stage-3 design
-(``code/notes/design/ADR-015-stage3-waveform-regression-and-joint-loss.md``; plan entry in
-``code/notes/plan/experiments/RGB_BP_plan.md`` §4):
+(``code/notes/design/ADR-015-stage3-waveform-regression-and-joint-loss.md``; historical plan entry in
+``code/notes/plan/experiments/archive/RGB_BP_plan.md`` §4):
 
     L_joint = alpha * L_time + beta * L_Pearson + gamma * L_MR-STFT
 
@@ -137,14 +137,12 @@ class MultiResolutionSTFTLoss(nn.Module):
             total = total + sc + lm
         if n_skipped and not self._warned_degenerate:
             self._warned_degenerate = True
-            # NOTE: message text is frozen so runtime output is byte-identical;
-            # the current pointer is eval/tir_resp/resp_rail_touch_filter_results.md.
             print(f'[stft] WARNING: {n_skipped} sample-window(s) with a '
                   f'(near-)constant target excluded from the MR-STFT term '
                   f'(||T|| ~ 0 makes the scale-invariant ratio undefined; a '
                   f'railed/dead sensor channel, or a flat baseline window). '
                   f'Check the target data -- see '
-                  f'TirROI_Resp_plan.md §7.5.')
+                  f'code/notes/eval/archive/tir_resp/resp_rail_touch_filter_results.md.')
         return total / len(self.fft_sizes)
 
 

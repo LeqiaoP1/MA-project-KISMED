@@ -29,6 +29,22 @@
 # (a smoke without --output_dir writes a ~1.2 GB checkpoint into the real run).
 set -e
 
+CONFIG="${CONFIG:-configs/pretrain/stage2_local_rgb_roi_bp.yaml}"
+
+# RETIRED / DEFERRED (2026-11-29): standalone RGB -> BP Stage-2 pre-training is
+# deferred (see code/notes/plan/experiments/archive/RGB_BP_plan.md), and the
+# default config configs/pretrain/stage2_local_rgb_roi_bp.yaml fails
+# ConstantBudgetApportioner feasibility under ADR-007 (n_budget=350 % T=31 != 0).
+case "$CONFIG" in
+    *stage2_local_rgb_roi_bp.yaml)
+        if [ "${ALLOW_RETIRED_ARM:-0}" != "1" ]; then
+            echo "RETIRED: $CONFIG is deferred (see code/notes/plan/experiments/archive/RGB_BP_plan.md)." >&2
+            echo "Pass CONFIG=configs/pretrain/<feasible>.yaml to retarget, or ALLOW_RETIRED_ARM=1 to bypass (default CONFIG will still fail feasibility)." >&2
+            exit 2
+        fi
+        ;;
+esac
+
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 source scripts/env_local.sh
 
@@ -38,7 +54,6 @@ if [ -z "${PYTHON:-}" ] && [ -x "../.venv/bin/python" ]; then
 fi
 PY="${PYTHON:-python}"
 
-CONFIG="${CONFIG:-configs/pretrain/stage2_local_rgb_roi_bp.yaml}"
 OUT_DIR="${OUT_DIR:-../output/pretrain/stage2_local_rgb_roi_bp}"
 SMOKE="${SMOKE:-0}"
 SUBJECTS="${SUBJECTS:-}"

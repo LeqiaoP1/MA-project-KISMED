@@ -206,7 +206,7 @@ Dated block -- the numbers above are the LEGACY raw path and stay as the record
 of that lineage. The TIR-ROI label now comes from the cached whole-session grid
 (`data/resp_preprocess.py`, `data/resp_cache.py`), i.e. the 8 s / 2 s hop over the
 same corpus, `--resp_cache` attached, `rail_touch_v` / `min_signal_spread`
-retired. Full write-up: `eval/tir_resp/resp_preprocess_impact.md`.
+retired. Full write-up: `eval/archive/tir_resp/resp_preprocess_impact.md`.
 
 | metric | legacy (2026-10-25) | validity mask (2026-10-31) |
 |---|---|---|
@@ -246,7 +246,7 @@ Window-level drops now: 1148 sentinel, 835 head sway, 1008 saturation,
 The 0.5 V flatline probe is responsible for the net loss: **145 sessions that
 were fully valid (1.000) under 2 s / 0.05 V are now fully invalid**, and 191
 sessions are all-invalid overall. Full comparison, including the shallow-
-breathing caveat: `eval/tir_resp/resp_preprocess_impact.md` §1.2.
+breathing caveat: `eval/archive/tir_resp/resp_preprocess_impact.md` §1.2.
 
 ## Final contract: `flat_ptp_v` 0.3 V (2026-10-31)
 
@@ -272,4 +272,4 @@ subject comes back (`M058` 152 clips / 9 sessions, `M037` 186, `M055` 107,
 `M026` 37), and `F024` returns with 3 clips. Six subjects still have no usable
 8 s clip: `F010`, `F023`, `M017`, `M025` (empty mask) and `F021`, `F027`
 (fragmented valid stretches). `F004` stays at 6 sessions / 26 clips. Full
-reasoning: `eval/tir_resp/resp_preprocess_impact.md` §1.2.
+reasoning: `eval/archive/tir_resp/resp_preprocess_impact.md` §1.2.

@@ -1,6 +1,6 @@
 # Thesis codebase — scaffold
 
-Target (`code/notes/plan/experiments/RGB_BP_plan.md`, `code/notes/plan/experiments/TirROI_Resp_plan.md`):
+Target (`code/notes/design/ADR-007-two-stream-anatomy-aware-constant-budget-masking.md`, `code/notes/design/ADR-008-composite-objective-and-cross-modal-alignment.md`; deferred RGB→BP legacy plan: `code/notes/plan/experiments/archive/RGB_BP_plan.md`):
 contactless **2D RGB / Thermal-IR video → 1D BP / RESP waveform** recovery via a
 3-stage progressive pipeline (space-time init -> multimodal masked pre-training on
 BP4D+ -> task-specific waveform fine-tuning branches).
@@ -90,9 +90,12 @@ python runners/run_evaluate.py --pred_path out.npy --target_path gt.npy \
 # (4) OPTIONAL ADD-ON diagnostic: AU-occurrence probe on the Stage-2 encoder
 python runners/run_au_probe.py -c configs/finetune/au_local.yaml
 
-# (5) OPTIONAL ADD-ON Stage 2: thermal ROI (visual) -> RESPIRATION (1-D)
-#     procedure of record: code/notes/plan/experiments/TirROI_Resp_plan.md
-python runners/run_pretrain.py -c configs/pretrain/stage2_local_tir_roi_resp.yaml
+# (5) Two-stream Stage 2: thermal ROI (visual) -> RESPIRATION (1-D)
+#     legacy procedure (archived): code/notes/plan/experiments/archive/TirROI_Resp_plan.md
+#     active protocols: code/notes/plan/experiments/exp_20261127_adr017_tir_resp_masked_span.md,
+#       exp_20261128_adr007_tir_resp_pure_mse.md, exp_20261129_adr008_weight_sweep.md
+#     (retired 100 Hz local config: configs/pretrain/stage2_local_tir_roi_resp.yaml — do not launch)
+python runners/run_pretrain.py -c configs/pretrain/stage2_budget_tir_resp_2stream_anatomy_adr008.yaml
 
 # multi-GPU (HPC)
 bash scripts/project/pretrain.sh
@@ -248,7 +251,8 @@ dataset behind `build_pretraining_dataset`: the default `bp4d+` keeps
 ADD-ON thermal-ROI + respiration dataset from the RAW tree and is the only
 path whose visual stream is the landmark-derived mouth/nose crop. The first
 such run is `configs/pretrain/stage2_local_tir_roi_resp.yaml` (`streams: tir,resp`);
-its procedure of record is `code/notes/plan/experiments/TirROI_Resp_plan.md`. A measured diagnosis of
+its historical procedure (now archived) is `code/notes/plan/experiments/archive/TirROI_Resp_plan.md`,
+and active two-stream `tir,resp` Stage-2 designs live in `code/notes/design/ADR-007-*` / `ADR-008-*`. A measured diagnosis of
 *why* the physio stream collapses under scattered masking, and the span-masking
 design that replaces it, is in `code/notes/design/archive/SpanMask_PhysioSignals.md` (with the STFT
 term's role re-derived under spans).
@@ -537,7 +541,7 @@ see §"Whole-session waveform reconstruction" below. (RESP streams in Stage 2
 *are* implemented — the local configs now train the four streams, see the
 flexible-modalities subsection above.)
 
-## Thesis plan alignment (`code/notes/plan/experiments/RGB_BP_plan.md`)
+## Thesis plan alignment (historical — `code/notes/plan/experiments/archive/RGB_BP_plan.md`, deferred)
 
 > **ADD-ON (not a pipeline stage):** the *AU-occurrence probe* (semantic
 > representation quality, `runners/run_au_probe.py`) is a separate diagnostic
@@ -659,9 +663,9 @@ new input that first passes the gate).
 **The corpus-scale Stage-3 outcome (5-fold, 138 subjects) is in
 `code/notes/eval/archive/tir_resp/resp_5fold_cv.md`:** per-subject band-limited Pearson
 **+0.307**, i.e. below the single-tone template (**+0.535**, beaten on only 18 %
-of subjects), amplitude ~3x under-scaled, rate MAE 4.6 BPM. The acceptance
-criteria and the stop rule derived from those numbers are in
-`code/notes/plan/experiments/TirROI_Resp_plan.md` §6.
+of subjects), amplitude ~3x under-scaled, rate MAE 4.6 BPM. The historical acceptance criteria and stop rule derived from those numbers are
+archived in `code/notes/plan/experiments/archive/TirROI_Resp_plan.md` §6 (superseded
+by `code/notes/design/ADR-009-resp-waveform-evaluation-protocol.md` and `ADR-008`).
 
 ### Recorded data layout (asymmetric RGB jpg-seq + TIR .wmv)
 
