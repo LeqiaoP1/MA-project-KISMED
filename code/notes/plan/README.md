@@ -35,6 +35,8 @@ Rules of thumb:
 | [`experiments/exp_20261127_adr017_tir_resp_masked_span.md`](experiments/exp_20261127_adr017_tir_resp_masked_span.md) | ADR-017 two-stream `tir,resp` Stage-2 pre-training run protocol (`masked_span`) |
 | [`experiments/exp_20261128_adr007_tir_resp_pure_mse.md`](experiments/exp_20261128_adr007_tir_resp_pure_mse.md) | ADR-007 matched two-stream `tir,resp` Stage-2 pure-MSE Fold-0 comparator run protocol |
 | [`experiments/exp_20261129_adr008_weight_sweep.md`](experiments/exp_20261129_adr008_weight_sweep.md) | ADR-008 Fold-0 Stage-2 loss-weight OFAT sweep ($\gamma$, $\lambda_{\text{resp}}$, $\lambda_{\text{align}}$) with `val`-only selection |
+| [`experiments/exp_20261129_adr007_curriculum_ablation.md`](experiments/exp_20261129_adr007_curriculum_ablation.md) | ADR-007 Fold-0 Stage-2 two-phase curriculum ablation (`E_warm = 0` & optional flat `p = 0.10` vs. `E_warm = 20`) |
+| [`experiments/exp_20261129_adr008_infonce_ablation.md`](experiments/exp_20261129_adr008_infonce_ablation.md) | ADR-008 Fold-0 Stage-2 symmetric InfoNCE alignment ablation (`λ_align = 0.0` vs. `0.5`) |
 | [`experiments/exp_template.md`](experiments/exp_template.md) | standard template for new experiment run protocols (`EXP-YYYYMMDD-SEQ`) |
 
 *(Archived experiment plans are preserved read-only in [`experiments/archive/`](experiments/archive/): [`experiments/archive/TirROI_Resp_plan.md`](experiments/archive/TirROI_Resp_plan.md), superseded by `ADR-007`/`ADR-008`/`ADR-009`/`ADR-017` — see the banner in `experiments/archive/TirROI_Resp_plan.md`; and [`experiments/archive/RGB_BP_plan.md`](experiments/archive/RGB_BP_plan.md), deferred pre-ADR legacy plan — see the banner in `experiments/archive/RGB_BP_plan.md`.)*

@@ -11,8 +11,11 @@ CPU-only utility (safe on login nodes). Run from repository root::
     MPLCONFIGDIR=/tmp/mpl .env/bin/python \
         code/notes/explanation/figures/generate_stage2_takeaway_figures.py
 """
+import ast
+import glob
 import json
 import os
+import re
 from pathlib import Path
 
 os.environ.setdefault("MPLCONFIGDIR", "/tmp/mpl_kismed")
@@ -587,12 +590,422 @@ def make_takeaway4():
     print(f"wrote {out}")
 
 
+def _parse_pretrain_logs(needle: str) -> dict:
+    """Parse per-epoch stats dicts from Slurm pretrain logs matching ``needle``."""
+    rows = {}
+    log_glob = str(REPO_ROOT / "code" / "logs" / "adr001_pretrain_*.out")
+    for p in sorted(glob.glob(log_glob)):
+        txt = Path(p).read_text(encoding="utf-8", errors="ignore")
+        if needle not in txt:
+            continue
+        for m in re.finditer(r"Epoch (\d+) stats: (\{.*\})", txt):
+            rows[int(m.group(1))] = ast.literal_eval(m.group(2))
+    return rows
+
+
+def _rolling_median(y: np.ndarray, win: int = 7) -> np.ndarray:
+    half = win // 2
+    out = np.empty_like(y, dtype=np.float64)
+    for i in range(len(y)):
+        lo = max(0, i - half)
+        hi = min(len(y), i + half + 1)
+        out[i] = np.median(y[lo:hi])
+    return out
+
+
+def make_idea_b_grad_balance():
+    """ADR-008 Idea B: Single-run --grad_balance_freq 50 diagnostic (Fold-0, 150 epochs)."""
+    a8 = _parse_pretrain_logs("adr008_2stream_fold0")
+    if not a8:
+        print("skipping idea_b_grad_balance: ADR-008 pretrain logs not found")
+        return
+
+    e8 = np.array(sorted(a8.keys()))
+    gr8 = np.array([a8[e]["grad_ratio_resp_to_tir"] for e in e8], dtype=np.float64)
+    gn_t8 = np.array([a8[e]["grad_norm_tir"] for e in e8], dtype=np.float64)
+    gn_r8 = np.array([a8[e]["grad_norm_resp"] for e in e8], dtype=np.float64)
+    mt8 = np.array([a8[e]["mse_tir"] for e in e8], dtype=np.float64)
+    mr8 = np.array([a8[e]["mse_resp"] for e in e8], dtype=np.float64)
+
+    p1_med8 = float(np.median(gr8[e8 < 20]))
+    p2_vals = gr8[e8 >= 20]
+    p2_med8 = float(np.median(p2_vals))
+    p2_q25 = float(np.percentile(p2_vals, 25))
+    p2_q75 = float(np.percentile(p2_vals, 75))
+
+    fig = plt.figure(figsize=(13.6, 5.9))
+    fig.suptitle(
+        "ADR-008 Gradient-Balance Diagnostic (--grad_balance_freq 50, Fold-0, λ_resp = 5.0, 150 Epochs)",
+        fontsize=12.6, fontweight="bold", y=0.975,
+    )
+    gs = fig.add_gridspec(2, 2, width_ratios=[1.18, 1.0], height_ratios=[1.05, 1.0],
+                          left=0.07, right=0.98, top=0.87, bottom=0.11, wspace=0.25, hspace=0.38)
+    ax1 = fig.add_subplot(gs[:, 0])
+    ax2_top = fig.add_subplot(gs[0, 1])
+    ax2_bot = fig.add_subplot(gs[1, 1])
+
+    # --- Panel A: ADR-008 grad_ratio_resp_to_tir across all 150 epochs (log scale) ---
+    ax1.axhspan(0.05, 0.50, color=C_PASS_BG, alpha=0.85, zorder=1,
+                label="ADR-008 §3.2 nominal band [0.05, 0.50]")
+    ax1.axhspan(p2_q25, p2_q75, xmin=20/149.0, xmax=1.0, color="#CCFBF1", alpha=0.55, zorder=1,
+                label=f"Phase-II IQR [{p2_q25:.1f}, {p2_q75:.1f}] (med {p2_med8:.1f})")
+    ax1.axhline(1e-3, color=C_CORAL, ls="--", lw=1.1, zorder=2,
+                label="Dilution failure floor (< 1e−3)")
+    ax1.axhline(1.0, color="#94A3B8", ls=":", lw=1.0, zorder=2)
+    ax1.axvline(20, color="#475569", ls="-.", lw=1.05, zorder=2)
+
+    ax1.plot(e8, gr8, color=C_TEAL, alpha=0.30, lw=1.0, zorder=3,
+             label="Per-epoch mean ratio (raw)")
+    ax1.plot(e8, _rolling_median(gr8, 7), color=C_TEAL, lw=2.3, zorder=4,
+             label="7-epoch rolling median")
+
+    ax1.text(22, 620, "Phase II begins (epoch 20:\np_virtual 0.10 → 0.50)",
+             fontsize=8.0, color="#334155", va="top")
+    ax1.text(10, 42, f"Phase I\nmed {p1_med8:.0f}", ha="center", va="top",
+             fontsize=7.9, color=C_NAVY, fontweight="bold")
+    ax1.text(147, 0.0014, "Dilution floor (1e−3)", ha="right", va="bottom",
+             fontsize=7.8, color=C_CORAL, fontweight="bold")
+    ax1.text(147, 1.18, "1:1 parity", ha="right", va="bottom",
+             fontsize=7.6, color="#64748B")
+
+    ax1.annotate(
+        f"Phase-II median = {p2_med8:.1f}\n(clears dilution floor; sits above [0.05, 0.50]\n— isolating λ_resp requires fixed-loss sweep)",
+        xy=(88, 66.5), xytext=(36, 4.2),
+        fontsize=7.9, fontweight="bold", color=C_NAVY,
+        bbox=dict(boxstyle="round,pad=0.32", facecolor="#F8FAFC", edgecolor=C_TEAL, lw=0.85),
+        arrowprops=dict(arrowstyle="->", color=C_TEAL, lw=1.1, connectionstyle="arc3,rad=-0.12"),
+        zorder=6,
+    )
+
+    ax1.set_yscale("log")
+    ax1.set_xlim(0, 149)
+    ax1.set_ylim(5e-4, 1000)
+    ax1.set_xlabel("Training epoch (logged every 50 steps via --grad_balance_freq 50)")
+    ax1.set_ylabel("Gradient ratio  ‖∇_{z_tir}(λ_resp L_resp)‖₂ / ‖∇_{z_tir} L_tir‖₂")
+    ax1.grid(True, which="major", color=C_LGRAY, lw=0.7, zorder=0)
+    ax1.set_title("A. ADR-008 shared-encoder gradient ratio across 150 epochs", pad=9)
+    ax1.legend(loc="lower left", fontsize=7.6, frameon=True, facecolor="white", framealpha=0.95)
+
+    # --- Panel B (top): ADR-008 component gradient norms at z_tir ---
+    ax2_top.axvline(20, color="#475569", ls="-.", lw=0.95, zorder=2)
+    ax2_top.plot(e8, gn_r8, color=C_TEAL, alpha=0.25, lw=0.9, zorder=3)
+    ax2_top.plot(e8, _rolling_median(gn_r8, 7), color=C_TEAL, lw=2.1, zorder=4,
+                 label=f"‖∇_{{z_tir}}(λ_resp L_resp)‖₂ (P2 med {np.median(gn_r8[e8 >= 20]):.3f})")
+    ax2_top.plot(e8, gn_t8, color=C_NAVY, alpha=0.25, lw=0.9, zorder=3)
+    ax2_top.plot(e8, _rolling_median(gn_t8, 7), color=C_NAVY, ls="--", lw=1.9, zorder=4,
+                 label=f"‖∇_{{z_tir}} L_tir‖₂ (P2 med {np.median(gn_t8[e8 >= 20]):.4f})")
+
+    ax2_top.set_yscale("log")
+    ax2_top.set_xlim(0, 149)
+    ax2_top.set_ylim(3e-5, 1.5)
+    ax2_top.set_ylabel("L2 grad norm at z_tir")
+    ax2_top.grid(True, which="major", color=C_LGRAY, lw=0.7, zorder=0)
+    ax2_top.set_title("B. Component gradient norms at z_tir (7-ep med)", pad=8)
+    ax2_top.legend(loc="lower right", fontsize=7.7, frameon=True, facecolor="white", framealpha=0.95)
+
+    # --- Panel C (bottom): Within-run convergence of mse_tir and mse_resp ---
+    ax2_bot.axvline(20, color="#475569", ls="-.", lw=0.95, zorder=2)
+    ax2_bot.plot(e8, mt8, color=C_NAVY, lw=2.0,
+                 label=f"Raw mse_tir  ({mt8[0]:.2f} → {mt8[-1]:.3f}, no divergence)")
+    ax2_bot.plot(e8, mr8, color=C_TEAL, lw=2.0,
+                 label=f"Raw mse_resp ({mr8[0]:.2f} → {mr8[-1]:.3f})")
+
+    ax2_bot.set_xlim(0, 149)
+    ax2_bot.set_ylim(0.0, 2.0)
+    ax2_bot.set_xlabel("Training epoch")
+    ax2_bot.set_ylabel("Raw masked MSE")
+    ax2_bot.grid(True, color=C_LGRAY, lw=0.7, zorder=0)
+    ax2_bot.set_title("C. Within-run convergence of visual & respiration MSE", pad=8)
+    ax2_bot.legend(loc="upper right", fontsize=7.8, frameon=True, facecolor="white", framealpha=0.95)
+
+    fig.text(
+        0.5, 0.014,
+        "Source: executed 150-epoch Fold-0 ADR-008 Slurm logs (adr008_2stream_fold0; λ_resp=5.0, α/β/γ=1/2/1, λ_align=0.5, --grad_balance_freq 50).",
+        ha="center", fontsize=7.6, color=C_GRAY,
+    )
+    out = OUT_DIR / "adr008_idea_b_grad_balance_fold0.png"
+    fig.savefig(out)
+    plt.close(fig)
+    print(f"wrote {out}")
+
+
+def make_natural_loss_scales():
+    """Show natural unweighted (λ=1) vs weighted (λ=5) gradient scales inside ADR-008."""
+    a8 = _parse_pretrain_logs("adr008_2stream_fold0")
+    if not a8:
+        print("skipping natural_loss_scales: ADR-008 pretrain logs not found")
+        return
+
+    lam = 5.0
+    e8 = np.array(sorted(a8.keys()))
+    gn_tir = np.array([a8[e]["grad_norm_tir"] for e in e8], dtype=np.float64)
+    gn_resp_w = np.array([a8[e]["grad_norm_resp"] for e in e8], dtype=np.float64)
+    # Exact by linearity of autograd.grad(lam * L_resp, z_tir) = lam * grad(L_resp, z_tir)
+    gn_resp_nat = gn_resp_w / lam
+
+    p1 = e8 < 20
+    p2 = e8 >= 20
+
+    t_p1, t_p2 = float(np.median(gn_tir[p1])), float(np.median(gn_tir[p2]))
+    r_nat_p1, r_nat_p2 = float(np.median(gn_resp_nat[p1])), float(np.median(gn_resp_nat[p2]))
+    r_w_p1, r_w_p2 = float(np.median(gn_resp_w[p1])), float(np.median(gn_resp_w[p2]))
+    nat_ratio_p1 = float(np.median((gn_resp_nat / gn_tir)[p1]))
+    nat_ratio_p2 = float(np.median((gn_resp_nat / gn_tir)[p2]))
+
+    fig, (ax1, ax2) = plt.subplots(
+        1, 2, figsize=(13.6, 5.5), gridspec_kw={"width_ratios": [1.35, 1.0]}
+    )
+    fig.suptitle(
+        "Why Explicit Weighting & Observability Matter: Natural Gradient Scales of L_tir vs. L_resp (ADR-008 Fold-0)",
+        fontsize=12.4, fontweight="bold", y=0.975,
+    )
+
+    # --- Panel A: 150-epoch curves of ||∇ L_tir||, ||∇ L_resp|| (λ=1), ||∇ (5·L_resp)|| ---
+    ax1.axvline(20, color="#475569", ls="-.", lw=1.0, zorder=2)
+
+    ax1.plot(e8, gn_resp_w, color=C_TEAL, alpha=0.20, lw=0.9, zorder=3)
+    ax1.plot(e8, _rolling_median(gn_resp_w, 7), color=C_TEAL, lw=2.2, zorder=5,
+             label=f"Applied ‖∇(5.0 · L_resp)‖₂  (P2 med {r_w_p2:.3f})")
+
+    ax1.plot(e8, gn_resp_nat, color=C_AMBER, alpha=0.22, lw=0.9, zorder=3)
+    ax1.plot(e8, _rolling_median(gn_resp_nat, 7), color=C_AMBER, lw=2.2, zorder=4,
+             label=f"Natural unweighted ‖∇ L_resp‖₂  (λ=1; P2 med {r_nat_p2:.3f})")
+
+    ax1.plot(e8, gn_tir, color=C_NAVY, alpha=0.22, lw=0.9, zorder=3)
+    ax1.plot(e8, _rolling_median(gn_tir, 7), color=C_NAVY, ls="--", lw=2.1, zorder=4,
+             label=f"Natural unweighted ‖∇ L_tir‖₂   (λ=1; P2 med {t_p2:.4f})")
+
+    # Visual arrows separating the natural loss-scale gap vs the 5x multiplier
+    ax1.annotate(
+        "", xy=(115, r_nat_p2), xytext=(115, t_p2),
+        arrowprops=dict(arrowstyle="<->", color=C_AMBER, lw=1.6), zorder=6,
+    )
+    ax1.text(117.5, np.sqrt(r_nat_p2 * t_p2),
+             f"Natural gap\n~{nat_ratio_p2:.0f}× at λ=1",
+             va="center", ha="left", fontsize=8.1, fontweight="bold", color="#B45309",
+             bbox=dict(boxstyle="round,pad=0.22", facecolor="#FEF6E4", edgecolor=C_AMBER, lw=0.8),
+             zorder=7)
+
+    ax1.annotate(
+        "", xy=(60, r_w_p2 * 0.95), xytext=(60, r_nat_p2 * 1.05),
+        arrowprops=dict(arrowstyle="<->", color=C_TEAL, lw=1.6), zorder=6,
+    )
+    ax1.text(62.5, np.sqrt(r_w_p2 * r_nat_p2),
+             "5× from\nλ_resp = 5.0",
+             va="center", ha="left", fontsize=8.0, fontweight="bold", color=C_TEAL,
+             bbox=dict(boxstyle="round,pad=0.22", facecolor="#ECFDF5", edgecolor=C_TEAL, lw=0.8),
+             zorder=7)
+
+    ax1.text(22, 1.05, "Phase II (ep 20:\np_virtual 0.1 → 0.5)",
+             fontsize=7.9, color="#334155", va="top")
+
+    ax1.set_yscale("log")
+    ax1.set_xlim(0, 149)
+    ax1.set_ylim(3e-5, 1.6)
+    ax1.set_xlabel("Training epoch (logged via --grad_balance_freq 50 on shared latents z_tir)")
+    ax1.set_ylabel("L2 gradient norm at shared thermal latents z_tir")
+    ax1.grid(True, which="major", color=C_LGRAY, lw=0.7, zorder=0)
+    ax1.set_title("A. Natural unweighted vs. weighted gradient magnitudes (7-ep med)", pad=10)
+    ax1.legend(loc="lower right", fontsize=7.9, frameon=True, facecolor="white", framealpha=0.95)
+
+    # --- Panel B: Grouped log bars (Phase I vs Phase II medians) ---
+    phases = ["Phase I\n(epochs 0–19;\n90% Mode 2)", "Phase II\n(epochs 20–149;\n50% Mode 1)"]
+    x = np.arange(len(phases))
+    w = 0.24
+
+    v_tir = [t_p1, t_p2]
+    v_nat = [r_nat_p1, r_nat_p2]
+    v_w = [r_w_p1, r_w_p2]
+
+    ax2.bar(x - w, v_tir, width=w, color=C_NAVY, edgecolor="#0F172A", lw=0.7,
+            label="L_tir (pixel MSE, λ=1)", zorder=3)
+    ax2.bar(x, v_nat, width=w, color=C_AMBER, edgecolor="#0F172A", lw=0.7,
+            label="L_resp (composite, λ=1)", zorder=3)
+    ax2.bar(x + w, v_w, width=w, color=C_TEAL, edgecolor="#0F172A", lw=0.7,
+            label="5.0 · L_resp (applied)", zorder=3)
+
+    for i in range(2):
+        ax2.text(x[i] - w, v_tir[i] * 1.22, f"{v_tir[i]:.1e}",
+                 ha="center", va="bottom", fontsize=7.7, fontweight="bold", color=C_NAVY)
+        ax2.text(x[i], v_nat[i] * 1.22, f"{v_nat[i]:.1e}",
+                 ha="center", va="bottom", fontsize=7.7, fontweight="bold", color="#B45309")
+        ax2.text(x[i] + w, v_w[i] * 1.22, f"{v_w[i]:.2f}",
+                 ha="center", va="bottom", fontsize=7.9, fontweight="bold", color=C_TEAL)
+
+    ax2.text(
+        0.5, 0.04,
+        f"Even at equal weight (λ = 1.0):\n"
+        f"• Phase I:  ‖∇ L_resp‖ / ‖∇ L_tir‖ ≈ {nat_ratio_p1:.0f}×\n"
+        f"• Phase II: ‖∇ L_resp‖ / ‖∇ L_tir‖ ≈ {nat_ratio_p2:.0f}×\n"
+        f"→ Pixel MSE & composite waveform loss live on\n"
+        f"   different natural scales, so λ_resp must be explicit.",
+        transform=ax2.transAxes, ha="center", va="bottom", fontsize=7.9, color="#1E293B",
+        bbox=dict(boxstyle="round,pad=0.35", facecolor="#F8FAFC", edgecolor="#CBD5E1", lw=0.9),
+        zorder=6,
+    )
+
+    ax2.set_yscale("log")
+    ax2.set_xticks(x)
+    ax2.set_xticklabels(phases, fontsize=8.8)
+    ax2.set_ylabel("Median L2 gradient norm at z_tir (log scale)")
+    ax2.set_ylim(2e-6, 1.8)
+    ax2.grid(axis="y", which="major", color=C_LGRAY, lw=0.7, zorder=0)
+    ax2.set_title("B. Phase-I & Phase-II median gradient scales", pad=10)
+    ax2.legend(loc="upper left", fontsize=7.8, frameon=True, facecolor="white", framealpha=0.95)
+
+    fig.tight_layout(rect=[0, 0.025, 1, 0.93])
+    fig.text(
+        0.5, 0.006,
+        "Source: ADR-008 Fold-0 logs (adr008_2stream_fold0; multimae.py:1261-1269). Unweighted ‖∇ L_resp‖₂ = grad_norm_resp / 5.0 is exact by gradient linearity.",
+        ha="center", fontsize=7.6, color=C_GRAY,
+    )
+    out = OUT_DIR / "adr008_natural_loss_grad_scales.png"
+    fig.savefig(out)
+    plt.close(fig)
+    print(f"wrote {out}")
+
+
+def _parse_val_objective_logs(needle: str) -> dict:
+    """Parse validation `[val] epoch E:` + `[val]   objective  align_active=... loss_align=...`."""
+    rows = {}
+    log_glob = str(REPO_ROOT / "code" / "logs" / "adr001_pretrain_*.out")
+    pat = re.compile(
+        r"\[val\] epoch (\d+):.*?\n(?:.*?\n){0,4}?\[val\]\s+objective\s+"
+        r"align_active=([0-9.]+)\s+loss_align=([0-9.]+)"
+    )
+    for p in sorted(glob.glob(log_glob)):
+        txt = Path(p).read_text(encoding="utf-8", errors="ignore")
+        if needle not in txt:
+            continue
+        for m in pat.finditer(txt):
+            rows[int(m.group(1))] = {
+                "align_active": float(m.group(2)),
+                "loss_align": float(m.group(3)),
+            }
+    return rows
+
+
+def make_infonce_curve():
+    """Plot ADR-008 symmetric InfoNCE loss & Mode-2 gating across all 150 Fold-0 epochs."""
+    a8 = _parse_pretrain_logs("adr008_2stream_fold0")
+    v8 = _parse_val_objective_logs("adr008_2stream_fold0")
+    if not a8:
+        print("skipping infonce_curve: ADR-008 pretrain logs not found")
+        return
+
+    ep_tr = np.array(sorted(a8.keys()))
+    la_tr = np.array([a8[e]["loss_align"] for e in ep_tr], dtype=np.float64)
+    aa_tr = np.array([a8[e]["align_active"] for e in ep_tr], dtype=np.float64)
+    # True per-Mode-2-batch InfoNCE loss (removing the 0-padding from Mode-1 steps)
+    la_tr_m2 = la_tr / np.clip(aa_tr, 1e-6, None)
+
+    ep_va = np.array(sorted(v8.keys()))
+    la_va = np.array([v8[e]["loss_align"] for e in ep_va], dtype=np.float64)
+    aa_va = np.array([v8[e]["align_active"] for e in ep_va], dtype=np.float64)
+    la_va_m2 = la_va / np.clip(aa_va, 1e-6, None)
+
+    fig = plt.figure(figsize=(13.6, 5.8))
+    fig.suptitle(
+        "ADR-008 Symmetric InfoNCE Loss Across 150 Pre-Training Epochs (Fold-0, λ_align = 0.5, τ = 0.07)",
+        fontsize=12.6, fontweight="bold", y=0.975,
+    )
+    gs = fig.add_gridspec(2, 2, width_ratios=[1.15, 1.05], height_ratios=[1.35, 0.85],
+                          left=0.065, right=0.98, top=0.87, bottom=0.11, wspace=0.24, hspace=0.38)
+    ax1 = fig.add_subplot(gs[:, 0])
+    ax2_top = fig.add_subplot(gs[0, 1])
+    ax2_bot = fig.add_subplot(gs[1, 1])
+
+    # --- Panel A: Linear-scale Mode-2-active InfoNCE loss (train vs val) ---
+    ln64 = float(np.log(64))
+    ln16 = float(np.log(16))
+
+    ax1.axhline(ln64, color=C_TEAL, ls=":", lw=1.1, zorder=2)
+    ax1.axhline(ln16, color=C_AMBER, ls=":", lw=1.1, zorder=2)
+    ax1.axvline(20, color="#475569", ls="-.", lw=1.0, zorder=2)
+
+    ax1.plot(ep_tr, la_tr_m2, color=C_TEAL, lw=2.2, zorder=4,
+             label=f"Train (Mode-2 active, B_eff=64): {la_tr_m2[0]:.2f} → {la_tr_m2[-1]:.3f}")
+    ax1.plot(ep_va, la_va_m2, color=C_AMBER, lw=2.0, marker="o", markersize=4.0, zorder=5,
+             label=f"Val (unseen 14 subj, B=16): {la_va_m2[0]:.2f} → {la_va_m2[-1]:.3f}")
+
+    ax1.text(147, ln64 + 0.08, "Train random chance: ln(64) = 4.16",
+             ha="right", va="bottom", fontsize=7.9, color=C_TEAL, fontweight="bold")
+    ax1.text(147, ln16 + 0.08, "Val random chance: ln(16) = 2.77 (no DDP gather)",
+             ha="right", va="bottom", fontsize=7.9, color="#B45309", fontweight="bold")
+    ax1.text(22, 3.60, "Phase II\n(ep 20)", fontsize=8.0, color="#334155", va="top")
+
+    ax1.annotate(
+        "Rapid alignment in epochs 0–19:\nstarts at chance (~4.18 / 2.76),\ndrops >95% before Phase II",
+        xy=(14, la_tr_m2[14]), xytext=(42, 1.55),
+        fontsize=8.1, fontweight="bold", color=C_NAVY,
+        bbox=dict(boxstyle="round,pad=0.32", facecolor="#F8FAFC", edgecolor=C_TEAL, lw=0.85),
+        arrowprops=dict(arrowstyle="->", color=C_TEAL, lw=1.1, connectionstyle="arc3,rad=-0.12"),
+        zorder=6,
+    )
+
+    ax1.set_xlim(0, 149)
+    ax1.set_ylim(-0.08, 4.55)
+    ax1.set_xlabel("Training epoch")
+    ax1.set_ylabel("Mode-2-active InfoNCE loss  (loss_align / align_active)")
+    ax1.grid(True, color=C_LGRAY, lw=0.7, zorder=0)
+    ax1.set_title("A. InfoNCE convergence from random chance to near-zero (linear)", pad=10)
+    ax1.legend(loc="center right", bbox_to_anchor=(0.99, 0.56), fontsize=7.9,
+               frameon=True, facecolor="white", framealpha=0.95)
+
+    # --- Panel B (top): Log-scale zoom showing late-epoch convergence & zero overfitting ---
+    ax2_top.axvline(20, color="#475569", ls="-.", lw=0.95, zorder=2)
+    ax2_top.plot(ep_tr, la_tr_m2, color=C_TEAL, lw=2.0, zorder=4,
+                 label="Train Mode-2 active (ep149: 0.032)")
+    ax2_top.plot(ep_tr, la_tr, color=C_TEAL, ls="--", lw=1.3, alpha=0.65, zorder=3,
+                 label="Train epoch-mean raw (incl. Mode-1 zeros: 0.015)")
+    ax2_top.plot(ep_va, la_va_m2, color=C_AMBER, lw=1.9, marker="o", markersize=3.5, zorder=5,
+                 label="Val Mode-2 active (ep149: 0.022)")
+
+    ax2_top.set_yscale("log")
+    ax2_top.set_xlim(0, 149)
+    ax2_top.set_ylim(0.008, 8.0)
+    ax2_top.set_ylabel("InfoNCE loss (log)")
+    ax2_top.grid(True, which="major", color=C_LGRAY, lw=0.7, zorder=0)
+    ax2_top.set_title("B. Log-scale convergence (unseen val tracks train closely)", pad=8)
+    ax2_top.legend(loc="upper right", fontsize=7.4, frameon=True, facecolor="white", framealpha=0.95)
+
+    # --- Panel C (bottom): Mode-2 gating share (align_active) ---
+    ax2_bot.axvline(20, color="#475569", ls="-.", lw=0.95, zorder=2)
+    ax2_bot.plot(ep_tr, aa_tr * 100.0, color=C_BLUE, lw=1.8, zorder=4,
+                 label="Train align_active (% Mode-2 batches)")
+    ax2_bot.plot(ep_va, aa_va * 100.0, color=C_AMBER, lw=1.7, ls="--", marker="s", markersize=3.2,
+                 zorder=5, label="Val align_active (deterministic draw)")
+    ax2_bot.axhline(90.0, color="#94A3B8", ls=":", lw=0.9)
+    ax2_bot.axhline(50.0, color="#94A3B8", ls=":", lw=0.9)
+
+    ax2_bot.set_xlim(0, 149)
+    ax2_bot.set_ylim(30, 108)
+    ax2_bot.set_xlabel("Training epoch")
+    ax2_bot.set_ylabel("Active steps (%)")
+    ax2_bot.grid(True, color=C_LGRAY, lw=0.7, zorder=0)
+    ax2_bot.set_title("C. Strict Mode-2 gating (90% Phase I → 50% Phase II)", pad=8)
+    ax2_bot.legend(loc="upper right", fontsize=7.5, frameon=True, facecolor="white", framealpha=0.95)
+
+    fig.text(
+        0.5, 0.014,
+        "Source: executed 150-epoch Fold-0 ADR-008 Slurm logs (adr008_2stream_fold0). Val uses local B=16 without DDP all-gather (drop_last=False safety).",
+        ha="center", fontsize=7.6, color=C_GRAY,
+    )
+    out = OUT_DIR / "adr008_infonce_loss_fold0.png"
+    fig.savefig(out)
+    plt.close(fig)
+    print(f"wrote {out}")
+
+
 def main():
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     make_takeaway1()
     make_takeaway2()
     make_takeaway3()
     make_takeaway4()
+    make_idea_b_grad_balance()
+    make_natural_loss_scales()
+    make_infonce_curve()
 
 
 if __name__ == "__main__":
