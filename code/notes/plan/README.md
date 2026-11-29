@@ -32,6 +32,8 @@ Rules of thumb:
 | [`experiments/exp_20261121_fourstream_vits_random.md`](experiments/exp_20261121_fourstream_vits_random.md) | four-stream ViT-Small random-init Stage-2 baseline run protocol |
 | [`experiments/exp_20261124_adr006_tir_primary_rgb2d_ablation.md`](experiments/exp_20261124_adr006_tir_primary_rgb2d_ablation.md) | ADR-006 TIR-primary vs. RGB2D ablation run protocol |
 | [`experiments/exp_20261127_adr017_tir_resp_masked_span.md`](experiments/exp_20261127_adr017_tir_resp_masked_span.md) | ADR-017 two-stream `tir,resp` Stage-2 pre-training run protocol (`masked_span`) |
+| [`experiments/exp_20261128_adr007_tir_resp_pure_mse.md`](experiments/exp_20261128_adr007_tir_resp_pure_mse.md) | ADR-007 matched two-stream `tir,resp` Stage-2 pure-MSE Fold-0 comparator run protocol |
+| [`experiments/exp_20261129_adr008_weight_sweep.md`](experiments/exp_20261129_adr008_weight_sweep.md) | ADR-008 Fold-0 Stage-2 loss-weight OFAT sweep ($\gamma$, $\lambda_{\text{resp}}$, $\lambda_{\text{align}}$) with `val`-only selection |
 | [`experiments/exp_template.md`](experiments/exp_template.md) | standard template for new experiment run protocols (`EXP-YYYYMMDD-SEQ`) |
 
 ## Features (implementation plans — 1-to-1 with `design/ADR-*`)
