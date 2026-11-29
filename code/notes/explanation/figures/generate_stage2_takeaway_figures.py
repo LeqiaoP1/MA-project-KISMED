@@ -65,95 +65,95 @@ def _load(name: str) -> dict:
 
 
 def make_takeaway1():
-    """Takeaway 1: 2-stream ADR-008 zero-shot sensing, rolled control & variance check."""
+    """Takeaway 1: Matched 2-stream ADR-007 pure MSE vs. ADR-008 composite (TIR-200 & TIR-900)."""
     m1 = _load("mode1_pretext_fold0_summary.json")
     rs = _load("remote_sensing_fold0_summary.json")
-    rl = _load("remote_sensing_tir_rolled_fold0_summary.json")
+    a7_m1 = _load("adr007_mode1_fold0_summary.json")
+    a7_rs = _load("adr007_remote_sensing_fold0_summary.json")
 
     fig, (ax1, ax2) = plt.subplots(
-        1, 2, figsize=(13.2, 5.4), gridspec_kw={"width_ratios": [1.12, 1.0]}
+        1, 2, figsize=(13.2, 5.4), gridspec_kw={"width_ratios": [1.05, 1.05]}
     )
     fig.suptitle(
-        "Takeaway 1: 2-Stream Zero-Shot Thermal-to-Respiration Sensing Works Without Collapse (Fold-0, n = 27)",
-        fontsize=12.8, fontweight="bold", y=0.98,
+        "Takeaway 1: ADR-008 Beats Matched 2-Stream Pure MSE by +0.08–0.09 Paired r (Fold-0 Test, n = 27)",
+        fontsize=12.6, fontweight="bold", y=0.98,
     )
 
-    # --- Panel A: 2-stream ADR-008 conditions + pending matched ADR-007 pure-MSE ---
-    m1_r = m1["subject_aggregate"]["r_masked_median"]
-    rs_r = rs["subject_aggregate"]["r_masked_median"]
-    rl_r = rl["subject_aggregate"]["r_masked_median"]
+    # --- Panel A: Grouped bar chart (Mode-1 TIR-200 & Full-TIR TIR-900 only) ---
+    groups = ["Mode-1 TIR-200\n(200 tok, K_resp = 0)", "Full-TIR TIR-900\n(900 tok, K_resp = 0)"]
+    a7_recs = [a7_m1, a7_rs]
+    a8_recs = [m1, rs]
+    a7_vals = [d["subject_aggregate"]["r_masked_median"]["median"] for d in a7_recs]
+    a7_lo = [d["subject_aggregate"]["r_masked_median"]["lo"] for d in a7_recs]
+    a7_hi = [d["subject_aggregate"]["r_masked_median"]["hi"] for d in a7_recs]
+    a8_vals = [d["subject_aggregate"]["r_masked_median"]["median"] for d in a8_recs]
+    a8_lo = [d["subject_aggregate"]["r_masked_median"]["lo"] for d in a8_recs]
+    a8_hi = [d["subject_aggregate"]["r_masked_median"]["hi"] for d in a8_recs]
 
-    labels = [
-        "ADR-007\nPure MSE\n(2-stream)",
-        "ADR-008\nTIR-200\n(Mode 1)",
-        "ADR-008\nTIR-900\n(Full TIR)",
-        "ADR-008\nTIR-900-rolled\n(Shifted 2.56 s)",
-    ]
-    x = np.arange(len(labels))
+    x = np.arange(len(groups))
+    w = 0.30
+    ax1.bar(x - w/2, a7_vals, width=w, color="#94A3B8", edgecolor="#1E293B", lw=0.75, zorder=3)
+    ax1.bar(x + w/2, a8_vals, width=w, color=[C_BLUE, C_TEAL], edgecolor="#1E293B", lw=0.75, zorder=3)
 
-    # Pending placeholder bar for matched 2-stream pure-MSE ADR-007 comparator
-    ax1.bar(
-        x[0], 0.24, width=0.56, color="#F8FAFC", edgecolor="#94A3B8",
-        linewidth=1.2, linestyle="--", hatch="///", zorder=3,
-    )
-    ax1.text(
-        x[0], 0.12, "Pending\nmatched\n2-stream\nrun",
-        ha="center", va="center", fontsize=8.4, fontweight="bold", color="#475569",
-        bbox=dict(boxstyle="round,pad=0.25", facecolor="white", edgecolor="#CBD5E1", lw=0.8),
-        zorder=5,
-    )
-
-    vals = [m1_r["median"], rs_r["median"], rl_r["median"]]
-    ci_lo = [m1_r["lo"], rs_r["lo"], rl_r["lo"]]
-    ci_hi = [m1_r["hi"], rs_r["hi"], rl_r["hi"]]
-    colors = [C_BLUE, C_TEAL, C_CORAL]
-
-    for j, xi in enumerate(x[1:]):
-        ax1.bar(xi, vals[j], width=0.56, color=colors[j], edgecolor="#1E293B",
-                linewidth=0.75, zorder=3)
+    for i in range(len(groups)):
         ax1.errorbar(
-            xi, vals[j],
-            yerr=[[vals[j] - ci_lo[j]], [ci_hi[j] - vals[j]]],
-            fmt="none", ecolor="#0F172A", elinewidth=1.4, capsize=4.5, zorder=4,
+            x[i] - w/2, a7_vals[i],
+            yerr=[[a7_vals[i] - a7_lo[i]], [a7_hi[i] - a7_vals[i]]],
+            fmt="none", ecolor="#334155", elinewidth=1.35, capsize=4.5, zorder=4,
         )
-        ax1.text(
-            xi, ci_hi[j] + 0.018, f"{vals[j]:+.3f}",
-            ha="center", va="bottom", fontsize=9.4, fontweight="bold",
-            color="#0F172A" if j != 2 else C_CORAL,
+        ax1.errorbar(
+            x[i] + w/2, a8_vals[i],
+            yerr=[[a8_vals[i] - a8_lo[i]], [a8_hi[i] - a8_vals[i]]],
+            fmt="none", ecolor="#0F172A", elinewidth=1.45, capsize=4.5, zorder=4,
         )
+        ax1.text(x[i] - w/2, a7_hi[i] + 0.015, f"{a7_vals[i]:+.3f}",
+                 ha="center", va="bottom", fontsize=9.0, fontweight="bold", color="#475569")
+        ax1.text(x[i] + w/2, a8_hi[i] + 0.015, f"{a8_vals[i]:+.3f}",
+                 ha="center", va="bottom", fontsize=9.4, fontweight="bold", color="#0F172A")
+
+    # Paired delta callouts above Mode-1 and TIR-900
+    ax1.text(0.0, 0.47, "Paired Δ = +0.082\n[+0.052, +0.109]\n(t = +14.2, 64.9% wins)",
+             ha="center", va="bottom", fontsize=8.0, fontweight="bold", color=C_BLUE,
+             bbox=dict(boxstyle="round,pad=0.28", facecolor="#EFF6FF", edgecolor=C_BLUE, lw=0.85))
+    ax1.text(1.0, 0.59, "Paired Δ = +0.090\n[+0.049, +0.130]\n(t = +12.7, 64.7% wins)",
+             ha="center", va="bottom", fontsize=8.0, fontweight="bold", color=C_TEAL,
+             bbox=dict(boxstyle="round,pad=0.28", facecolor="#ECFDF5", edgecolor=C_TEAL, lw=0.85))
 
     ax1.axhspan(0.0, 0.10, color=C_FAIL_BG, alpha=0.8, zorder=1)
-    ax1.axhline(0.10, color=C_CORAL, linestyle="--", linewidth=1.1, zorder=2,
-                label="ADR-008 collapse/noise floor (r < +0.10)")
-    ax1.axhline(0.35, color=C_TEAL, linestyle=":", linewidth=1.3, zorder=2,
-                label="ADR-008 Mode-1 target (r ≥ +0.35)")
-    ax1.axvline(2.5, color="#94A3B8", linestyle="-.", linewidth=0.95, zorder=2)
-    ax1.text(2.57, 0.57, "Within-model\ncontent control\n(Δ = −0.287)",
-             fontsize=8.2, color=C_CORAL, va="top", fontweight="bold")
+    ax1.axhline(0.10, color=C_CORAL, linestyle="--", linewidth=1.1, zorder=2)
+    ax1.axhline(0.35, color=C_TEAL, linestyle=":", linewidth=1.25, zorder=2)
 
     ax1.set_xticks(x)
-    ax1.set_xticklabels(labels, fontsize=8.8)
+    ax1.set_xticklabels(groups, fontsize=9.2)
     ax1.set_ylabel("Subject-median masked Pearson r (K_resp = 0)")
-    ax1.set_ylim(-0.02, 0.62)
+    ax1.set_xlim(-0.55, 1.55)
+    ax1.set_ylim(-0.02, 0.74)
     ax1.grid(axis="y", color=C_LGRAY, linestyle="-", linewidth=0.7, zorder=0)
-    ax1.set_title("A. 2-stream zero-shot sensing vs. time-shifted control", pad=10)
-    ax1.legend(loc="upper left", fontsize=8.2, frameon=True, facecolor="white", framealpha=0.94)
+    ax1.set_title("A. Head-to-head: ADR-007 pure MSE vs. ADR-008 (95% CIs)", pad=10)
+    leg_a = [
+        mpatches.Patch(color="#94A3B8", label="ADR-007 Pure MSE (2-stream)"),
+        mpatches.Patch(color=C_BLUE, label="ADR-008 TIR-200 / TIR-900 (teal)"),
+        plt.Line2D([0], [0], color=C_CORAL, ls="--", lw=1.1, label="Collapse/noise floor (+0.10)"),
+        plt.Line2D([0], [0], color=C_TEAL, ls=":", lw=1.25, label="Mode-1 target (+0.35)"),
+    ]
+    ax1.legend(handles=leg_a, loc="upper left", fontsize=7.8, frameon=True, facecolor="white", framealpha=0.95)
 
-    # --- Panel B: Variance retention vs Correlation (why both are needed) ---
-    for data, name, col, mk in [
-        (m1, "ADR-008 TIR-200 (budgeted)", C_BLUE, "o"),
-        (rs, "ADR-008 TIR-900 (full frame)", C_TEAL, "s"),
-        (rl, "ADR-008 TIR-900-rolled (control)", C_CORAL, "^"),
+    # --- Panel B: Per-subject Var(ŷ) vs r (ADR-007 vs ADR-008, TIR-200 & TIR-900) ---
+    for data, name, col, mk, alp in [
+        (a7_m1, "ADR-007 Pure MSE TIR-200", "#64748B", "v", 0.60),
+        (a7_rs, "ADR-007 Pure MSE TIR-900", C_AMBER, "P", 0.68),
+        (m1, "ADR-008 TIR-200", C_BLUE, "o", 0.75),
+        (rs, "ADR-008 TIR-900", C_TEAL, "s", 0.75),
     ]:
         rows = data["subject_aggregate"]["per_subject"]
         vx = [r["median_var_hat"] for r in rows]
         ry = [r["median_r_masked"] for r in rows]
-        ax2.scatter(vx, ry, s=42, alpha=0.72, color=col, marker=mk,
-                    edgecolors="white", linewidth=0.5, label=name, zorder=3)
+        ax2.scatter(vx, ry, s=38, alpha=alp, color=col, marker=mk,
+                    edgecolors="white", linewidth=0.45, label=name, zorder=3)
         ax2.scatter(
             [data["subject_aggregate"]["var_hat_median"]["median"]],
             [data["subject_aggregate"]["r_masked_median"]["median"]],
-            s=145, color=col, marker="D", edgecolors="#0F172A", linewidth=1.2, zorder=5,
+            s=140, color=col, marker="D", edgecolors="#0F172A", linewidth=1.2, zorder=5,
         )
 
     ax2.axvspan(0.0, 0.10, color=C_FAIL_BG, alpha=0.75, zorder=1)
@@ -162,33 +162,33 @@ def make_takeaway1():
     ax2.axhline(0.10, color=C_CORAL, linestyle="--", linewidth=1.0, zorder=2)
     ax2.axhline(0.0, color="#94A3B8", linewidth=0.7, zorder=2)
 
-    ax2.text(0.05, 0.77, "Mean\ncollapse\n(<0.10)", ha="center", va="top",
-             fontsize=8, color=C_CORAL, fontweight="bold")
-    ax2.text(0.615, 0.77, "Var target\n(≥0.60)", ha="left", va="top",
-             fontsize=8, color=C_TEAL, fontweight="bold")
+    ax2.text(0.05, 0.78, "Mean\ncollapse\n(<0.10)", ha="center", va="top",
+             fontsize=7.8, color=C_CORAL, fontweight="bold")
+    ax2.text(0.615, 0.78, "Var target\n(≥0.60)", ha="left", va="top",
+             fontsize=7.8, color=C_TEAL, fontweight="bold")
     ax2.annotate(
-        "Rolled TIR keeps Var ≈ 0.63\nbut r collapses to +0.082\n→ variance alone ≠ sensing",
-        xy=(0.628, 0.082), xytext=(0.15, -0.25),
-        fontsize=8.3, color=C_CORAL, fontweight="bold",
-        bbox=dict(boxstyle="round,pad=0.35", facecolor="#FFF5F5", edgecolor=C_CORAL, lw=0.8),
-        arrowprops=dict(arrowstyle="->", color=C_CORAL, lw=1.1, connectionstyle="arc3,rad=0.15"),
+        "Pure MSE avoids Var collapse\n(0.40–0.62) but trails in r & MSE\n(MSE 1.04–1.22 > 1.00 const)",
+        xy=(0.616, 0.227), xytext=(0.14, -0.24),
+        fontsize=8.0, color="#334155", fontweight="bold",
+        bbox=dict(boxstyle="round,pad=0.32", facecolor="#F8FAFC", edgecolor="#64748B", lw=0.8),
+        arrowprops=dict(arrowstyle="->", color="#475569", lw=1.0, connectionstyle="arc3,rad=0.18"),
         zorder=6,
     )
 
     ax2.set_xlabel("Subject-median predicted variance Var(ŷ) [z² units; target Var(y) = 1.0]")
     ax2.set_ylabel("Subject-median masked Pearson r")
     ax2.set_xlim(0.0, 0.92)
-    ax2.set_ylim(-0.34, 0.82)
+    ax2.set_ylim(-0.32, 0.82)
     ax2.grid(True, color=C_LGRAY, linestyle="-", linewidth=0.7, zorder=0)
     ax2.set_title("B. Per-subject Var(ŷ) vs. r (diamonds = medians)", pad=10)
-    ax2.legend(loc="upper left", bbox_to_anchor=(0.13, 0.99), fontsize=8.0,
-               frameon=True, facecolor="white", framealpha=0.92)
+    ax2.legend(loc="upper left", bbox_to_anchor=(0.12, 0.99), fontsize=7.8,
+               frameon=True, facecolor="white", framealpha=0.94)
 
     fig.tight_layout(rect=[0, 0.02, 1, 0.93])
     fig.text(
         0.5, 0.005,
-        "Source: code/notes/eval/baselines/tir_resp/artifacts/{mode1_pretext,remote_sensing,remote_sensing_tir_rolled}_fold0_summary.json (2-stream ADR-008).",
-        ha="center", fontsize=7.8, color=C_GRAY,
+        "Source: code/notes/eval/baselines/tir_resp/artifacts/{mode1_pretext,remote_sensing,adr007_mode1,adr007_remote_sensing,adr008_vs_adr007_paired}_fold0*.json.",
+        ha="center", fontsize=7.6, color=C_GRAY,
     )
     out = OUT_DIR / "stage2_takeaway1_collapse_and_content_control.png"
     fig.savefig(out)
@@ -344,15 +344,29 @@ def make_takeaway3():
     )
 
     # --- Panel A: Mode-2 Inpainting — Scattered vs Masked Span (Model vs np.interp) ---
-    # Values from adr017_floor_probe_fold0_val.md & adr017_pretext_fold0.md & multimae_style_panel.md
+    # TIR 100 / RESP 100 from adr017_floor_probe_fold0_val.md, adr017_pretext_fold0.md, multimae_style_panel.md
+    # TIR 150 / RESP 50 loaded directly from Slurm 57677506 archived summaries
+    a8_150 = _load("adr008_tir150_resp50_fold0_summary.json")
+    a17_150 = _load("adr017_tir150_resp50_fold0_summary.json")
+
     cats = [
-        "Scattered\n100/100\n(ADR-008)",
-        "Scattered\n125/75\n(ADR-008)",
-        "Masked-Span\n100/100\n(ADR-017)",
-        "Masked-Span\n125/75\n(ADR-017)",
+        "Scattered\nTIR 100 / RESP 100\n(ADR-008)",
+        "Scattered\nTIR 150 / RESP 50\n(ADR-008)",
+        "Masked-Span\nTIR 100 / RESP 100\n(ADR-017)",
+        "Masked-Span\nTIR 150 / RESP 50\n(ADR-017)",
     ]
-    interp_r = [0.9991, 0.9979, 0.4408, 0.3446]
-    model_r = [0.9989, 0.9986, 0.8595, 0.8063]
+    interp_r = [
+        0.9991,
+        a8_150["summary"]["r_masked_interp"]["mean"],
+        0.4408,
+        a17_150["summary"]["r_masked_interp"]["mean"],
+    ]
+    model_r = [
+        0.9989,
+        a8_150["subject_aggregate"]["r_masked_median"]["median"],
+        0.8595,
+        a17_150["subject_aggregate"]["r_masked_median"]["median"],
+    ]
 
     x = np.arange(len(cats))
     w = 0.34
@@ -368,11 +382,11 @@ def make_takeaway3():
                  ha="center", va="bottom", fontsize=8.3, fontweight="bold", color=C_NAVY)
 
     ax1.axvline(1.5, color="#94A3B8", linestyle="--", linewidth=1.0, zorder=2)
-    ax1.text(0.5, 0.22, "Shortcut regime:\nnp.interp alone gets r ≈ 0.999\n(MSE 0.002–0.005)\n→ no video needed",
+    ax1.text(0.5, 0.22, "Shortcut regime:\nnp.interp alone gets r > 0.99\n(MSE 0.002–0.020)\n→ no video needed",
              ha="center", va="center", fontsize=8.1, color="#475569",
              bbox=dict(boxstyle="round,pad=0.35", facecolor="#F8FAFC", edgecolor="#CBD5E1"))
     ax1.annotate(
-        "G2 PASS: paired Δ\n+0.357 / +0.403\n(95% CI > 0)\nnp.interp MSE > const",
+        "G2 PASS: paired Δ\n+0.357 / +0.388\n(95% CI > 0)\nnp.interp MSE > const",
         xy=(2.5, 0.62), xytext=(2.5, 0.14), ha="center",
         fontsize=8.1, color=C_TEAL, fontweight="bold",
         bbox=dict(boxstyle="round,pad=0.35", facecolor=C_PASS_BG, edgecolor=C_TEAL, lw=0.8),
@@ -443,7 +457,7 @@ def make_takeaway3():
     fig.tight_layout(rect=[0, 0.025, 1, 0.93])
     fig.text(
         0.5, 0.006,
-        "Source: adr017_floor_probe_fold0_val.md (val n=1,194 clips) & adr017_pretext_fold0.md (test n=1,742 matched clips, 27 subjects, 5 draws, seed 0).",
+        "Source: adr017_floor_probe_fold0_val.md, adr017_pretext_fold0.md, & Slurm 57677506 TIR 150 / RESP 50 probes (test n=1,742 clips, 27 subjects, 5 draws, seed 0).",
         ha="center", fontsize=7.8, color=C_GRAY,
     )
     out = OUT_DIR / "stage2_takeaway3_adr017_inpainting_vs_sensing.png"
@@ -532,8 +546,8 @@ def make_takeaway4():
          "Mode-1 +0.326, TIR-900 +0.382, rolled +0.082"),
         ("ADR-017 Fold-0 floor (G0) & pretext (G2/G3)", "DONE", C_TEAL, C_PASS_BG,
          "Inpainting PASS; remote sensing tied (+0.008)"),
-        ("Matched Fold-0 ADR-007 pure-MSE baseline", "MISSING", C_CORAL, C_FAIL_BG,
-         "Needed as exact denominator for ADR-008 gain"),
+        ("Matched Fold-0 ADR-007 pure-MSE baseline", "DONE", C_TEAL, C_PASS_BG,
+         "Mode-1 +0.227, TIR-900 +0.289; ADR-008 Δ +0.08–0.09"),
         ("5-fold Stage-2 pre-training (both arms)", "PENDING", C_AMBER, C_WARN_BG,
          "Only Fold 0 exists; 4 folds remaining"),
         ("5-fold Stage-3 fine-tune + ADR-009 session eval", "PENDING", C_CORAL, C_FAIL_BG,

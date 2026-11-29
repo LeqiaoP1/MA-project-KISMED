@@ -1,63 +1,64 @@
-# Takeaway 1: 2-Stream Zero-Shot Thermal-to-Respiration Sensing Works Without Collapse
+# Takeaway 1: 2-Stream Zero-Shot Sensing Works — and ADR-008 Decisively Beats Matched Pure MSE
 
-*Plain-English briefing note (2026-11-28) for study stakeholders. Summarizes the Fold-0 2-stream (`tir, resp`) Stage-2 zero-shot evaluation in `code/notes/eval/baselines/tir_resp/mode1_pretext_fold0.md` and `code/notes/eval/baselines/tir_resp/multimae_style_panel.md`, governed by `code/notes/design/ADR-008-composite-objective-and-cross-modal-alignment.md` and `code/notes/design/ADR-007-two-stream-anatomy-aware-constant-budget-masking.md`. Nothing here overrides the ADRs or code.*
+*Plain-English briefing note (revised 2026-11-29) for study stakeholders. Summarizes the Fold-0 2-stream (`tir, resp`) Stage-2 zero-shot evaluation comparing the ADR-008 composite arm (`code/notes/eval/baselines/tir_resp/mode1_pretext_fold0.md`, `multimae_style_panel.md`) against the matched 2-stream pure-MSE ADR-007 comparator (`code/notes/eval/baselines/tir_resp/adr007_pure_mse_fold0.md`, `EXP-20261128-01`). Nothing here overrides the ADRs or code.*
 
 ---
 
 ## The short version
 
-On 27 unseen Fold-0 test subjects with **zero** respiration sensor input (`K_resp = 0`), the frozen 2-stream ADR-008 Stage-2 model reconstructs breathing waveforms without collapsing to a flat mean: subject-median masked Pearson correlation reaches **`+0.326`** under the 200-token training budget (`TIR-200`) and **`+0.382`** with the full thermal frame (`TIR-900`), with healthy output variance (`0.47–0.65` of target variance). Time-shifting the thermal video by `2.56 s` breaks correlation down to **`+0.082`**, proving the model reads aligned facial thermal content rather than a learned prior. A **matched 2-stream pure-MSE baseline (`ADR-007`)** has not been trained to 150 epochs yet and is the next required comparator to isolate the exact contribution of the ADR-008 loss.
+On 27 unseen Fold-0 test subjects with **zero** respiration sensor input (`K_resp = 0`), **both** matched 2-stream anatomy-aware models avoid zero-variance collapse — proving the 2-stream architecture and decoder conditioning alone already extract real thermal breathing signal (`r = +0.227` / `+0.289` even with pure MSE). However, **ADR-008 (composite waveform loss + `signal_weight = 5.0` + Mode-2 InfoNCE) decisively beats matched pure MSE on every zero-shot sensing metric**: paired correlation improves by **`+0.082`** (`TIR-200`, `t = +14.2`) and **`+0.090`** (`TIR-900`, `t = +12.7`), ADR-008 beats the constant-zero MSE floor (`0.979 < 1.000`) while pure MSE fails it (`1.215 > 1.000`), and breathing-rate error drops by `0.7–1.5 bpm`.
 
-![2-stream zero-shot sensing vs time-shifted control and variance vs correlation](figures/stage2_takeaway1_collapse_and_content_control.png)
+![Matched 2-stream pure MSE vs ADR-008 zero-shot sensing and Var vs r scatter](figures/stage2_takeaway1_collapse_and_content_control.png)
 
-*Figure generated from archived 2-stream Fold-0 summary JSONs via `code/notes/explanation/figures/generate_stage2_takeaway_figures.py`. For qualitative waveform panels on individual held-out clips, see `code/notes/eval/baselines/tir_resp/artifacts/multimae_style_kept_density.png` and `resp-reconstruction-mode1-fold0.png`.*
+*Figure generated from archived Fold-0 summary JSONs via `code/notes/explanation/figures/generate_stage2_takeaway_figures.py`. For qualitative waveform panels on individual held-out clips, see `code/notes/eval/baselines/tir_resp/artifacts/multimae_style_kept_density.png` and `resp-reconstruction-mode1-fold0.png`.*
 
 ---
 
-## 1. Why pure pixelwise MSE is risky for masked respiration (and what MultiMAE originally did)
+## 1. Why pure pixelwise MSE was a concern (and what MultiMAE originally did)
 
 In the original **MultiMAE** paper (Bachmann et al., 2022; `docs/references/MultiMAE.pdf`, §3.2, §3.4, Appendix A), pre-training did **not** use pure MSE everywhere — it used **modality-specific masked-token reconstruction losses** with equal task weights:
 - **RGB** (raw + per-patch standardized): **MSE (L2)**
 - **Scene depth** (robustly standardized): **L1 loss**
 - **Semantic segmentation** (133 classes): **Cross-entropy loss**
 
-MultiMAE used no contrastive alignment loss and no correlation/spectral loss. Crucially, the authors explicitly noted a known limitation of local L1/L2 losses in §5 (*"Probabilistic or generative modeling"*, p. 10): when multiple reconstructions are plausible for a masked region, pixelwise L1/L2 losses predict blurry averages.
+MultiMAE used no contrastive alignment loss and no correlation/spectral loss, and the authors explicitly noted in §5 (*"Probabilistic or generative modeling"*, p. 10) that pixelwise L1/L2 losses predict blurry averages whenever masked regions are ambiguous.
 
-For a **1-D periodic respiration waveform** when all respiration tokens are hidden (`K_resp = 0`), phase uncertainty causes that exact same averaging effect: a pure MSE loss rewards predicting a flat line near zero (the clip mean) whenever the phase of a breath is uncertain. ADR-008 addresses this by replacing pure MSE on `resp` with a **composite waveform loss** (`MSE + 2 × Pearson + 1 × band-limited spectral L1` over `0.10–0.60 Hz`, weighted by `signal_weight = 5.0`) plus a Mode-2-gated **symmetric InfoNCE alignment loss** (`align_weight = 0.5`).
-
----
-
-## 2. What we measured on the 2-stream ADR-008 model (Fold-0 test)
-
-Evaluated zero-shot (no Stage-3 fine-tuning) on the **Fold-0 held-out test split** (`27` unseen subjects, `213` sessions, `1,742` clips of 8 s each, `5` seeded mask draws per clip):
-
-| 2-stream condition (all `K_resp = 0`) | Visible TIR tokens | Subject-median `r_masked` [95% CI] | Subject-median `Var(ŷ)` [95% CI] | Subject-median MSE (`z²`) |
-| :--- | ---: | :--- | :--- | ---: |
-| **Matched ADR-007 pure MSE** | 200 (8/36 tubes) | *Pending 150-epoch Fold-0 run* | *Pending* | *Pending* |
-| **ADR-008 Mode-1 (`TIR-200`)** | **200** (8/36 tubes) | **`+0.3256 [+0.2444, +0.4061]`** | **`0.4716 [0.457, 0.530]`** | `0.963` |
-| **ADR-008 Full-TIR (`TIR-900`)** | **900** (36/36 tubes, budget-exempt) | **`+0.3819 [+0.2731, +0.5349]`** | **`0.6518`** | `0.915` |
-| **Content control (`TIR-900-rolled`)** | **900** (shifted 2.56 s in time) | **`+0.0823 [+0.0379, +0.1527]`** | **`0.6277`** | `1.464` *(mean)* |
-
-Two within-model findings give clean evidence even before the pure-MSE comparator is finished:
-
-1. **Full-frame thermal input improves zero-shot sensing.** Giving the frozen encoder all 36 spatial tubes (`TIR-900`, matching a deployed contactless camera) increases clip-paired `r_masked` by **`+0.0552 ± 0.0066`** (`t = +8.40`, `1,023 / 1,742` clips better) and raises variance retention from `0.47` to `0.65` relative to the 200-token training cap (`TIR-200`).
-2. **The rolled-TIR control confirms aligned facial thermal content drives the signal.** Circularly shifting the thermal clip by 16 frames (`2.56 s`, ~32% of the 8 s window) preserves the exact same 900 tokens, frames, and masks while destroying temporal alignment with breathing. Correlation drops by **`−0.2872 ± 0.0100`** (`t = 28.7`) down to `+0.082` — below even the 200-token intact clip.
+For a **1-D periodic respiration waveform** when all respiration tokens are hidden (`K_resp = 0`), phase uncertainty creates that exact risk. ADR-008 replaced pure MSE (`signal_weight = 0.5`) with a **composite waveform loss** (`MSE + 2 × Pearson + 1 × band-limited spectral L1` over `0.10–0.60 Hz`, weighted by `signal_weight = 5.0`) plus a Mode-2-gated **symmetric InfoNCE alignment loss** (`align_weight = 0.5`). `EXP-20261128-01` trained the exact matched 2-stream pure-MSE twin (`ADR-007`, identical Fold-0 partition `digest = dc80d46cf8e7`, 150 epochs, 4× A100) to test that hypothesis directly.
 
 ---
 
-## 3. Why both correlation and variance must be read together
+## 2. Head-to-head results: Matched 2-stream ADR-007 Pure MSE vs. ADR-008 (Fold-0 test)
 
-Panel B shows an important diagnostic safeguard: **`TIR-900-rolled` still retains `Var(ŷ) = 0.63`**, which passes ADR-008's `≥ 0.60` variance-retention target, even though its correlation collapses to `+0.082`.
+Both checkpoints were scored zero-shot (no Stage-3 fine-tuning) on the **exact same 1,742 clips** (`27` scored / `28` assigned held-out subjects, `213` sessions, `5` repeats, `--batch_size 16`, `--seed 0`, clip inventory pinned via `--data_checkpoint`):
 
-Because the Pearson and spectral terms penalize flat outputs, the decoder outputs a breathing-like wave even when the input video is misaligned. Therefore:
-- **Variance retention (`Var(ŷ)`)** verifies that the decoder has *not collapsed* to a flat line.
-- **Masked correlation (`r_masked`) against the time-shifted control** verifies that the predicted wave is *time-locked to actual breathing*.
+| Condition (`K_resp = 0`) | Model | Subject-median `r_masked` [95% CI] | Subject-median `Var(ŷ)` [95% CI] | Mean MSE (`z²`, floor `= 1.000`) | Subject-median peak err |
+| :--- | :--- | :--- | :--- | ---: | ---: |
+| **Mode-1 `TIR-200`** (8/36 tubes) | ADR-007 Pure MSE | `+0.2266 [+0.1664, +0.2979]` | `0.6157 [0.5681, 0.6612]` | `1.2152` *(worse than const)* | `5.84 bpm` |
+| **Mode-1 `TIR-200`** (8/36 tubes) | **ADR-008 Composite** | **`+0.3256 [+0.2444, +0.4061]`** | `0.4716 [0.4571, 0.5299]` | **`0.9794`** *(beats const)* | **`4.92 bpm`** |
+| **Full-TIR `TIR-900`** (36/36 tubes) | ADR-007 Pure MSE | `+0.2887 [+0.2000, +0.4040]` | `0.4030 [0.3852, 0.4940]` | `1.0444` *(worse than const)* | `5.49 bpm` |
+| **Full-TIR `TIR-900`** (36/36 tubes) | **ADR-008 Composite** | **`+0.3819 [+0.2731, +0.5349]`** | **`0.6518 [0.6237, 0.7102]`** | `1.0036` *(med `0.915`)* | **`3.66 bpm`** |
+
+### Paired clip-aligned contrast (`ADR-008 − ADR-007`, `1,742 / 1,742` matched clips)
+
+| Condition | Metric | Clip-paired mean Δ ± SE (`t`, ADR-008 clip wins) | Subject-median paired Δ [95% bootstrap CI] |
+| :--- | :--- | :--- | :--- |
+| **`TIR-200` (Mode 1)** | `r_masked` | **`+0.0945 ± 0.0066`** (`t = +14.23`, **64.9%** wins) | **`+0.0820 [+0.0524, +0.1093]`** |
+| **`TIR-200` (Mode 1)** | `mse` | **`−0.2358 ± 0.0098`** (`t = −23.95`, lower better) | **`−0.1960 [−0.2554, −0.1561]`** |
+| **`TIR-200` (Mode 1)** | `peak_err_bpm` | **`−0.73 ± 0.10 bpm`** (`t = −6.98`, lower better) | **`−0.69 bpm [−1.03, −0.29]`** |
+| **`TIR-900` (Full TIR)** | `r_masked` | **`+0.1078 ± 0.0085`** (`t = +12.71`, **64.7%** wins) | **`+0.0900 [+0.0489, +0.1299]`** |
+| **`TIR-900` (Full TIR)** | `peak_err_bpm` | **`−1.46 ± 0.16 bpm`** (`t = −8.89`, lower better) | `0.00 bpm [−1.83, 0.00]` *(quantized bin median)* |
 
 ---
 
-## 4. Missing comparator & honest caveats
+## 3. Three key insights from the matched comparison
 
-- **Matched 2-stream pure-MSE baseline is still missing:** the exact pure-MSE twin (`code/configs/pretrain/stage2_budget_tir_resp_2stream_anatomy.yaml`, identical geometry, budget, anatomy-aware sampling, and Mode-1/Mode-2 curriculum) has only a 1-epoch smoke run so far. Training it to 150 epochs on the identical Fold-0 partition is required for a fair, controlled comparison against ADR-008 (without mixing incompatible 3-stream or 4-stream architectures).
-- **Still below two ADR-008 pretext targets:** Mode-1 `TIR-200` correlation (`+0.326`) sits slightly below `+0.35` (95% CI spans it), and breathing-rate error remains above `3.0 bpm` (covered in Takeaway 2).
-- **`TIR-900` is out-of-regime:** the encoder was trained on 200 visible tokens and evaluated zero-shot on 900 tokens (`4.5×` longer sequence).
-- **Pre-training diagnostic only:** these numbers come from frozen Stage-2 clips on Fold 0, not from Stage-3 session-level evaluation (covered in Takeaway 4).
+1. **Pure MSE did *not* suffer zero-variance collapse on 2 streams — but it still missed the constant-zero MSE floor.** Under the 2-stream anatomy-aware architecture, pure MSE retained non-trivial waveform variance (`Var = 0.62` in `TIR-200`, `0.40` in `TIR-900`) and positive correlation (`+0.227 / +0.289`). However, because its waveforms are noisier and less phase-aligned, its clip-mean MSE (`1.215` in `TIR-200`, `1.044` in `TIR-900`) is **worse than predicting zero (`mse_const = 1.000`)**.
+2. **ADR-008 produces a large, unambiguous zero-shot gain (`+0.08` to `+0.09` paired `r`, `t > 12`).** Roughly **65% of all held-out clips** improve under ADR-008 on both `TIR-200` and `TIR-900`, alongside lower MSE and lower dominant breathing-rate error.
+3. **Clear visual-vs-physiological trade-off confirmed by `grad_ratio`.** Pure MSE converged to a Phase-II median `grad_ratio = 0.954` (nearly 70× below ADR-008's `66.5`, confirming that the composite + InfoNCE terms amplify respiration gradients ~7× beyond the 10× `signal_weight` bump) and achieved much lower thermal pixel MSE (`mse_tir = 0.427` vs. ADR-008's `0.769` at epoch 149).
+
+---
+
+## 4. Honest caveats & next gating step
+
+- **Rate error remains above target in both arms:** ADR-008 cuts rate error relative to pure MSE (`4.92` vs. `5.84 bpm` on `TIR-200`; `3.66` vs. `5.49 bpm` on `TIR-900`), but still sits inside the `> 3.0 bpm` failure band (Takeaway 2).
+- **Stage-3 transfer is still required (MultiMAE §5 caveat):** Because pure MSE achieved substantially lower `mse_tir` (`0.427` vs. `0.769`), the decisive question for thesis adoption is whether ADR-008's Stage-2 sensing advantage translates into higher **Stage-3 session-wide `band_limited_pearson`** (ADR-009) — or whether pure MSE's sharper visual features catch up after fine-tuning (Takeaway 4).

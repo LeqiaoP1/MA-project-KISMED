@@ -34,7 +34,7 @@ There is currently **no session-wide evaluation** for the Stage-2 pre-training m
 1. **Pretext reconstruction ≠ downstream transfer quality.** Stage-2 pre-training exists to learn a stronger visual encoder (`ViT-Base`) for Stage-3 thermal-only respiration regression (`ADR-009 §1.1`). A pre-training objective can score modestly on frozen zero-shot decoding yet still transfer well — or score well on a pretext probe without improving fine-tuned downstream accuracy.
 2. **No session assembly hides seam and drift errors.** Scoring isolated 8 s clips cannot detect discontinuities across overlapping sliding windows, slow baseline drift over 30–90 s recordings, or how the model behaves around sensor dropouts (`resp_cache` masks).
 3. **One fold (27 subjects) has wide uncertainty.** In Fold 0 alone, the 95% bootstrap CI on `TIR-200` `r_masked` spans `0.16` correlation points (`[+0.244, +0.406]`) and on `TIR-900` spans `0.26` points (`[+0.273, +0.535]`). Pooling all 5 disjoint folds (~139 subjects) is required to shrink subject-level CIs enough to detect a `+0.02` improvement reliably.
-4. **The exact comparator does not exist yet.** ADR-008's Fold-0 numbers currently compare against older 3-stream and 4-stream pure-MSE runs with different stream sets and budgets. The **matched 2-stream pure-MSE ADR-007 comparator** (identical anatomy-aware masking, geometry, and partition; only `alpha/beta/gamma = 1/0/0`, `lambda_resp = 0.5`, `lambda_align = 0`) has not yet been trained to 150 epochs.
+4. **Stage-3 fine-tuning has not been run on either matched 2-stream encoder yet.** The matched Fold-0 2-stream pure-MSE ADR-007 comparator (`EXP-20261128-01`) has now finished Stage-2 training and zero-shot probing — establishing a clear Stage-2 pretext win for ADR-008 (`Δ = +0.082 / +0.090` paired `r`) alongside a much lower visual `mse_tir` for pure MSE (`0.427` vs. `0.769`). However, neither encoder has yet been fine-tuned through Stage-3 with ADR-009 session-wide evaluation.
 
 ---
 
@@ -42,6 +42,5 @@ There is currently **no session-wide evaluation** for the Stage-2 pre-training m
 
 In order of highest information gain per GPU-hour:
 
-1. **Train the matched Fold-0 pure-MSE ADR-007 comparator** (same seed, partition, and 150-epoch schedule as ADR-008) and score it with the exact same `run_eval_recon.py` probes. This gives an apples-to-apples Stage-2 denominator (and calibrates ADR-008's `grad_ratio` band).
-2. **Run Fold-0 Stage-3 fine-tuning + ADR-009 session evaluation** on both encoders (ADR-008 vs. ADR-007) as an early downstream sanity check before scaling to 5 folds.
-3. **Scale both arms to all 5 subject-disjoint folds** (`Stage-2` → `Stage-3` → `run_evaluate_kfold.py`) and evaluate the pre-registered ADR-008 §3.3 Go/No-Go rule: pooled subject-median Δ `band_limited_pearson ≥ +0.02` (95% CI > 0) and beating the single-tone template on `> 50%` of held-out subjects.
+1. **Run Fold-0 Stage-3 fine-tuning + ADR-009 session evaluation** on both completed Fold-0 encoders (ADR-008 vs. matched pure-MSE ADR-007) as an early downstream check before scaling to 5 folds.
+2. **Scale both arms to all 5 subject-disjoint folds** (`Stage-2` → `Stage-3` → `run_evaluate_kfold.py`) and evaluate the pre-registered ADR-008 §3.3 Go/No-Go rule: pooled subject-median Δ `band_limited_pearson ≥ +0.02` (95% CI > 0) and beating the single-tone template on `> 50%` of held-out subjects.

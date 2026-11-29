@@ -6,11 +6,11 @@
 
 ## The short version
 
-Under ADR-008's default **`scattered`** masking, keeping 30–40% of respiration tokens leaves tiny gaps that simple linear interpolation (`np.interp`, using **no video at all**) solves to `r = +0.999`. **ADR-017 (`masked_span`)** replaces those tiny scattered holes with **2.0–4.0 s contiguous masked spans**, completely closing the shortcut: the no-video interpolator drops worse than predicting zero, while the ADR-017 model beats it by **`+0.36` to `+0.40`** in `r_masked`. However, when respiration is **completely hidden (`K_resp = 0`)**, paired clip-aligned tests against ADR-008 show **no gain in full-frame remote sensing (`Δ = +0.008`, tie)** and a **small drop in budgeted Mode-1 (`Δ = −0.028`)**, with the same `3.7–4.8 bpm` rate error.
+Under ADR-008's default **`scattered`** masking, keeping 20–40% of respiration tokens (`50–100` of `250`) leaves tiny gaps that simple linear interpolation (`np.interp`, using **no video at all**) solves to `r = +0.992` to `+0.999`. **ADR-017 (`masked_span`)** replaces those tiny scattered holes with **2.0–4.0 s contiguous masked spans**, completely closing the shortcut: the no-video interpolator drops worse than predicting zero, while the ADR-017 model beats it by **`+0.36` to `+0.39`** in `r_masked`. However, when respiration is **completely hidden (`K_resp = 0`)**, paired clip-aligned tests against ADR-008 show **no gain in full-frame remote sensing (`Δ = +0.008`, tie)** and a **small drop in budgeted Mode-1 (`Δ = −0.028`)**, with the same `3.7–4.8 bpm` rate error.
 
 ![ADR-017 masked-span inpainting vs paired zero-respiration remote-sensing contrast](figures/stage2_takeaway3_adr017_inpainting_vs_sensing.png)
 
-*Figure generated from recorded Gate G0 (`adr017_floor_probe_fold0_val.md`) and Gates G2/G3 (`adr017_pretext_fold0.md`) tables via `code/notes/explanation/figures/generate_stage2_takeaway_figures.py`.*
+*Figure generated from recorded Gate G0 (`adr017_floor_probe_fold0_val.md`), Gates G2/G3 (`adr017_pretext_fold0.md`), and the Fold-0 `TIR 150 / RESP 50` probes (Slurm `57677506`, archived in `code/notes/eval/baselines/tir_resp/artifacts/adr{008,017}_tir150_resp50_fold0_summary.json`) via `code/notes/explanation/figures/generate_stage2_takeaway_figures.py`.*
 
 ---
 
@@ -18,8 +18,8 @@ Under ADR-008's default **`scattered`** masking, keeping 30–40% of respiration
 
 During Stage-2 pre-training, Mode-2 steps (where both thermal video and partial respiration are visible) make up **90% of Phase I** and **50% of Phase II**. Under `scattered` placement at `32 ms` per token:
 
-- Keeping `75–100` of `250` respiration tokens puts a visible sample roughly every `80–110 ms` — far faster than the `0.10–0.60 Hz` breathing cycle (`1.7–10 s` per breath).
-- On the Fold-0 validation floor probe (`1,194` clips, zero GPU), plain linear interpolation (`np.interp`) between visible respiration tokens already achieves **`r = +0.998` to `+0.999`** (`MSE = 0.002–0.005`, vs. `1.00` for predicting zero).
+- Keeping `50–100` of `250` respiration tokens (`20–40%`) puts a visible sample roughly every `80–160 ms` — far faster than the `0.10–0.60 Hz` breathing cycle (`1.7–10 s` per breath).
+- Plain linear interpolation (`np.interp`) between visible respiration tokens already achieves **`r = +0.992` (`TIR 150 / RESP 50`, `MSE = 0.020`)** to **`r = +0.999` (`TIR 100 / RESP 100`, `MSE = 0.002`)** against a constant-zero floor of `1.00`.
 - As a result, Mode-2 steps did not need to look at the thermal face video to reconstruct the missing respiration tokens.
 
 ---
@@ -33,8 +33,10 @@ ADR-017 constrains every masked gap to `63–125` tokens (`2.016–4.000 s`, spa
 
 | Mode-2 condition (`masked_span[63,125]`) | No-video `np.interp` `r` (MSE) | ADR-017 model `r` (subject median) | Paired Δ (`model − interp`) [95% CI] |
 | :--- | ---: | ---: | :--- |
-| `respmax` (`100` TIR / `100` RESP) | `+0.4408` (`1.20` > `0.99` const) | **`+0.8595 [+0.8408, +0.8805]`** | **`+0.3571 [+0.3010, +0.4223]`** |
-| `mid` (`125` TIR / `75` RESP) | `+0.3446` (`1.33` > `0.99` const) | **`+0.8063 [+0.7648, +0.8540]`** | **`+0.4027 [+0.3246, +0.5165]`** |
+| `TIR 100 / RESP 100` (`respmax`, 40% kept) | `+0.4408` (`1.20` > `0.99` const) | **`+0.8595 [+0.8408, +0.8805]`** | **`+0.3571 [+0.3010, +0.4223]`** |
+| `TIR 150 / RESP 50` (20% kept, Slurm `57677506`) | `+0.3827` (`1.24` > `0.99` const) | **`+0.8012 [+0.7811, +0.8275]`** | **`+0.3880 [+0.3213, +0.4770]`** |
+
+*(For reference, the intermediate `TIR 125 / RESP 75` probe in `adr017_pretext_fold0.md` shows the same pattern: `np.interp` `+0.3446` vs. model `+0.8063`, paired Δ `+0.4027 [+0.3246, +0.5165]`.)*
 
 This proves the model is genuinely using the thermal face video (together with distant visible context) to bridge 2–4 s respiratory blackouts.
 
