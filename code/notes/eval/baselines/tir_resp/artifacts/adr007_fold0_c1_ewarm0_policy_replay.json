@@ -1,0 +1,144 @@
+{
+  "schema": "adr-007/fold0-token-allocation/1",
+  "run_label": "EXP-20261129-02 Arm C1 Fold 0 (E_warm=0, checkpoint-0149.pth)",
+  "epochs": 150,
+  "steps_per_epoch": 112,
+  "n_steps": 16800,
+  "n_budget": 200,
+  "mask_base": 42,
+  "exact_budget_violations": 0,
+  "mode2_to_mode1_leakage": 0,
+  "max_abs_epoch_mean_diff_vs_logs": 0.0,
+  "mode_split": {
+    "mode1_steps": 8345,
+    "mode1_share": 0.4967261904761905,
+    "mode2_steps": 8455,
+    "mode2_share": 0.5032738095238095
+  },
+  "curriculum": {
+    "E_warm": 0,
+    "p_warm": 0.1,
+    "p_target": 0.5,
+    "phase1_mode1_wilson95": null,
+    "phase2_mode1_wilson95": {
+      "p": 0.4967261904761905,
+      "lo": 0.4891672399513861,
+      "hi": 0.5042866378259325,
+      "k": 8345,
+      "n": 16800
+    }
+  },
+  "discrete_states": [
+    {
+      "K_tir": 200,
+      "K_resp": 0,
+      "S_tir": 8,
+      "mode": 1,
+      "phase1_steps": 0,
+      "phase2_steps": 8345,
+      "total_steps": 8345,
+      "overall_share": 0.4967261904761905,
+      "within_mode2_share": 0.0
+    },
+    {
+      "K_tir": 175,
+      "K_resp": 25,
+      "S_tir": 7,
+      "mode": 2,
+      "phase1_steps": 0,
+      "phase2_steps": 2126,
+      "total_steps": 2126,
+      "overall_share": 0.12654761904761905,
+      "within_mode2_share": 0.2514488468361916
+    },
+    {
+      "K_tir": 150,
+      "K_resp": 50,
+      "S_tir": 6,
+      "mode": 2,
+      "phase1_steps": 0,
+      "phase2_steps": 2097,
+      "total_steps": 2097,
+      "overall_share": 0.12482142857142857,
+      "within_mode2_share": 0.24801892371377882
+    },
+    {
+      "K_tir": 125,
+      "K_resp": 75,
+      "S_tir": 5,
+      "mode": 2,
+      "phase1_steps": 0,
+      "phase2_steps": 2106,
+      "total_steps": 2106,
+      "overall_share": 0.12535714285714286,
+      "within_mode2_share": 0.24908338261383797
+    },
+    {
+      "K_tir": 100,
+      "K_resp": 100,
+      "S_tir": 4,
+      "mode": 2,
+      "phase1_steps": 0,
+      "phase2_steps": 2126,
+      "total_steps": 2126,
+      "overall_share": 0.12654761904761905,
+      "within_mode2_share": 0.2514488468361916
+    }
+  ],
+  "stratification": {
+    "core_coords": [
+      [
+        2,
+        2
+      ],
+      [
+        2,
+        3
+      ],
+      [
+        3,
+        2
+      ],
+      [
+        3,
+        3
+      ]
+    ],
+    "S_core_mean": 1.5007142857142857,
+    "S_core_1_share": 0.4992857142857143,
+    "S_core_2_share": 0.5007142857142857,
+    "S_periph_mean": 5.240833333333334,
+    "core_hit_rate": 1.0,
+    "per_tube_visibility_core": 0.3751785714285714,
+    "per_tube_visibility_periph": 0.16377604166666668,
+    "core_enrichment_factor": 2.290802535038502
+  },
+  "per_stream": {
+    "tir": {
+      "total": 900,
+      "min": 100,
+      "q25": 125.0,
+      "median": 175.0,
+      "q75": 200.0,
+      "max": 200,
+      "mean": 168.53869047619048,
+      "std": 37.039734818543245,
+      "mean_ratio": 0.18726521164021165,
+      "mode1_mean": 200.0,
+      "mode2_mean": 137.48669426374926
+    },
+    "resp": {
+      "total": 250,
+      "min": 0,
+      "q25": 0.0,
+      "median": 25.0,
+      "q75": 75.0,
+      "max": 100,
+      "mean": 31.461309523809526,
+      "std": 37.039734818543245,
+      "mean_ratio": 0.1258452380952381,
+      "mode1_mean": 0.0,
+      "mode2_mean": 62.513305736250736
+    }
+  }
+}

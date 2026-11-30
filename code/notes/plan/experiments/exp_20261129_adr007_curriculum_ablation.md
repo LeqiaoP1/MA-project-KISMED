@@ -2,7 +2,7 @@
 
 - **Experiment ID**: `EXP-20261129-02`
 - **Author**: LeqiaoP1
-- **Status**: Arm `C1` (`E_warm = 0`, flat `p = 0.50`) **submitted on HPC** (`acc_short` 13-link chain `57714472`–`57714484`, 4× A100); Arm `C2` deferred.
+- **Status**: Arm `C1` (`E_warm = 0`, flat `p = 0.50`) Stage-2 **complete** (`checkpoint-0149.pth`, chain `57714472`–`57714482`); Fold-0 zero-shot probe suite **running** (Slurm `57742300`, 1× A100 on `gaoc0002`); Arm `C2` deferred.
 - **Associated ADR**: [`code/notes/design/ADR-007-two-stream-anatomy-aware-constant-budget-masking.md`](../../design/ADR-007-two-stream-anatomy-aware-constant-budget-masking.md) (§2.7 two-phase virtual-sensing curriculum, §2.11 rejected hard-pinned `p = 0.50` alternative, §5 deferred `E_warm` audit) and [`code/notes/design/ADR-008-composite-objective-and-cross-modal-alignment.md`](../../design/ADR-008-composite-objective-and-cross-modal-alignment.md) (active two-stream anchor with Mode-2-gated InfoNCE)
 - **Target Thesis Section**: Chapter 4 (Experiments — controlled Stage-2 ablation isolating whether ADR-007's two-phase masking curriculum `p: 0.10 -> 0.50` at `E_warm = 20` actually improves contactless sensing or training stability over a flat single-phase schedule).
 

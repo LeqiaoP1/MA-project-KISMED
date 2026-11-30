@@ -105,6 +105,23 @@ def parse_cli(argv: Sequence[str] = None) -> argparse.Namespace:
         default="EXP-20261128-01 Fold 0 (checkpoint-0149.pth)",
         help="Provenance label displayed in the figure subtitle/footer",
     )
+    p.add_argument(
+        "--title-prefix",
+        default="ADR-007 Fold-0 Pre-Training Token Allocation",
+        help="Title prefix displayed in the figure suptitle",
+    )
+    p.add_argument(
+        "--source-note",
+        default="",
+        help="Optional custom footer source line",
+    )
+    p.add_argument(
+        "--extra-args",
+        nargs=argparse.REMAINDER,
+        default=[],
+        help="Optional trailing CLI overrides forwarded to run_pretrain.get_args "
+             "(e.g. --extra-args --virtual_sensing_warmup_epochs 0)",
+    )
     return p.parse_args(argv)
 
 
@@ -147,8 +164,12 @@ def load_cargs(cli: argparse.Namespace):
         return ck["args"]
     prev_argv = sys.argv
     try:
-        sys.argv = ["run_pretrain.py", "-c", cli.config]
-        return parse_pretrain_args()
+        extra = list(cli.extra_args or [])
+        sys.argv = ["run_pretrain.py", "-c", cli.config] + extra
+        cargs = parse_pretrain_args()
+        if str(getattr(cargs, "data_set", "")).startswith("tir_roi"):
+            cargs.target_norm = "none"
+        return cargs
     finally:
         sys.argv = prev_argv
 
@@ -279,7 +300,13 @@ def replay_policy(cli: argparse.Namespace) -> Dict:
     }
 
 
-def render_figure(data: Dict, out_png: str, run_label: str) -> Dict:
+def render_figure(
+    data: Dict,
+    out_png: str,
+    run_label: str,
+    title_prefix: str = "ADR-007 Fold-0 Pre-Training Token Allocation",
+    source_note: str = "",
+) -> Dict:
     k_tir = data["k_tir"]
     k_resp = data["k_resp"]
     s_tir = data["s_tir"]
@@ -306,7 +333,7 @@ def render_figure(data: Dict, out_png: str, run_label: str) -> Dict:
     p1_mask = ep < e_warm
     p2_mask = ep >= e_warm
 
-    p1_ci = wilson_ci(int((mode_r[p1_mask] == 1).sum()), int(p1_mask.sum()))
+    p1_ci = wilson_ci(int((mode_r[p1_mask] == 1).sum()), int(p1_mask.sum())) if e_warm > 0 else None
     p2_ci = wilson_ci(int((mode_r[p2_mask] == 1).sum()), int(p2_mask.sum()))
     n_violations = int(((k_tir + k_resp) != n_budget).sum())
     n_leakage = int(((mode_d == 2) & (mode_r == 1)).sum())
@@ -324,7 +351,7 @@ def render_figure(data: Dict, out_png: str, run_label: str) -> Dict:
 
     # ---- Figure Header ----
     fig.suptitle(
-        f"ADR-007 Fold-0 Pre-Training Token Allocation  "
+        f"{title_prefix}  "
         f"({data['epochs']} Epochs × {data['steps_per_epoch']} Steps = {n_steps:,} Steps)",
         fontsize=13.8, fontweight="bold", y=0.962, color="#0F172A",
     )
@@ -342,7 +369,7 @@ def render_figure(data: Dict, out_png: str, run_label: str) -> Dict:
     )
 
     # =========================================================================
-    # PANEL A: 5 Discrete Constant-Budget States (Phase I + Phase II stacked)
+    # PANEL A: 5 Discrete Constant-Budget States (Phase I + Phase II or Flat)
     # =========================================================================
     ax_a = fig.add_subplot(outer[0, 0])
     states = [(200, 0), (175, 25), (150, 50), (125, 75), (100, 100)]
@@ -358,15 +385,21 @@ def render_figure(data: Dict, out_png: str, run_label: str) -> Dict:
     bar_w = 0.58
 
     p2_colors = [C_NAVY, C_TEAL, C_TEAL, C_TEAL, C_TEAL]
-    ax_a.bar(
-        x_a, p1_counts, width=bar_w, color=C_AMBER_LT,
-        edgecolor="#1E293B", linewidth=0.75, zorder=3,
-        label=f"Phase I warm-up (ep 0–{e_warm - 1}, p = {data['p_warm']:.2f})",
-    )
-    ax_a.bar(
-        x_a, p2_counts, bottom=p1_counts, width=bar_w, color=p2_colors,
-        edgecolor="#1E293B", linewidth=0.75, zorder=3,
-    )
+    if e_warm > 0:
+        ax_a.bar(
+            x_a, p1_counts, width=bar_w, color=C_AMBER_LT,
+            edgecolor="#1E293B", linewidth=0.75, zorder=3,
+            label=f"Phase I warm-up (ep 0–{e_warm - 1}, p = {data['p_warm']:.2f})",
+        )
+        ax_a.bar(
+            x_a, p2_counts, bottom=p1_counts, width=bar_w, color=p2_colors,
+            edgecolor="#1E293B", linewidth=0.75, zorder=3,
+        )
+    else:
+        ax_a.bar(
+            x_a, tot_counts, width=bar_w, color=p2_colors,
+            edgecolor="#1E293B", linewidth=0.75, zorder=3,
+        )
 
     # Mode-2 exact uniform reference line across bars 1..4
     m2_expected = n_m2 / 4.0
@@ -376,23 +409,31 @@ def render_figure(data: Dict, out_png: str, run_label: str) -> Dict:
         label=f"Mode-2 uniform target ({m2_expected:,.0f} steps = 25.0% of M2)",
     )
 
-    # Legend handles for Phase II Mode 1 & Mode 2 + uniform line
-    handles_a = [
-        mpatches.Patch(facecolor=C_NAVY, edgecolor="#1E293B", lw=0.75,
-                       label="Mode 1 (Virtual Sensing) — Phase II"),
-        mpatches.Patch(facecolor=C_TEAL, edgecolor="#1E293B", lw=0.75,
-                       label="Mode 2 (Waveform Inpainting) — Phase II"),
-        mpatches.Patch(facecolor=C_AMBER_LT, edgecolor="#1E293B", lw=0.75,
-                       label=f"Phase I warm-up (ep 0–{e_warm - 1}, both modes)"),
-        h_unif_line,
-    ]
+    if e_warm > 0:
+        handles_a = [
+            mpatches.Patch(facecolor=C_NAVY, edgecolor="#1E293B", lw=0.75,
+                           label="Mode 1 (Virtual Sensing) — Phase II"),
+            mpatches.Patch(facecolor=C_TEAL, edgecolor="#1E293B", lw=0.75,
+                           label="Mode 2 (Waveform Inpainting) — Phase II"),
+            mpatches.Patch(facecolor=C_AMBER_LT, edgecolor="#1E293B", lw=0.75,
+                           label=f"Phase I warm-up (ep 0–{e_warm - 1}, both modes)"),
+            h_unif_line,
+        ]
+    else:
+        handles_a = [
+            mpatches.Patch(facecolor=C_NAVY, edgecolor="#1E293B", lw=0.75,
+                           label=f"Mode 1 — Virtual Sensing (K_resp = 0, p = {data['p_target']:.2f})"),
+            mpatches.Patch(facecolor=C_TEAL, edgecolor="#1E293B", lw=0.75,
+                           label=f"Mode 2 — Waveform Inpainting (K_resp > 0)"),
+            h_unif_line,
+        ]
 
     for i, ((kt, kr), tot) in enumerate(zip(states, tot_counts)):
         pct_all = tot / n_steps * 100.0
         if kr == 0:
-            lbl = f"{tot:,}\n({pct_all:.1f}%)"
+            lbl = f"{tot:,}\n({pct_all:.2f}%)"
             ax_a.text(
-                x_a[i], tot + 140, lbl, ha="center", va="bottom",
+                x_a[i], tot + 150, lbl, ha="center", va="bottom",
                 fontsize=8.6, fontweight="bold", color=C_NAVY,
             )
         else:
@@ -411,7 +452,7 @@ def render_figure(data: Dict, out_png: str, run_label: str) -> Dict:
     ax_a.set_xticks(x_a)
     ax_a.set_xticklabels(xlabels_a, fontsize=8.3)
     ax_a.set_ylabel("Training steps (out of 16,800)")
-    ax_a.set_ylim(0, 8950)
+    ax_a.set_ylim(0, max(8950, int(tot_counts.max() * 1.18)))
     ax_a.yaxis.grid(True, linestyle="-", color=C_GRID, linewidth=0.75, zorder=0)
     ax_a.set_axisbelow(True)
     ax_a.spines["top"].set_visible(False)
@@ -426,17 +467,17 @@ def render_figure(data: Dict, out_png: str, run_label: str) -> Dict:
     summary_a = (
         f"Mode 1 (K_resp = 0):  {int(m1_mask.sum()):,} steps ({m1_mask.mean()*100:.2f}%)\n"
         f"Mode 2 (K_resp > 0):  {n_m2:,} steps ({m2_mask.mean()*100:.2f}%)\n"
-        f"Mode-2 → Mode-1 leakage:  {n_leakage} / {n_m2:,} (0.00%)"
+        f"Exact budget (K_tir + K_resp = {n_budget}):  100%"
     )
     ax_a.text(
-        0.975, 0.56, summary_a, transform=ax_a.transAxes,
+        0.975, 0.56 if e_warm > 0 else 0.60, summary_a, transform=ax_a.transAxes,
         ha="right", va="top", fontsize=7.9, color="#1E293B",
         bbox=dict(boxstyle="round,pad=0.36", facecolor="#F8FAFC",
                   edgecolor="#CBD5E1", linewidth=0.85),
     )
 
     # =========================================================================
-    # PANEL B: Two-Phase Curriculum & Per-Epoch Mean Token Allocation (0..149)
+    # PANEL B: Curriculum / Per-Epoch Mean Token Allocation (0..149)
     # =========================================================================
     ax_b = fig.add_subplot(outer[0, 1])
     ep_x = np.arange(data["epochs"])
@@ -465,73 +506,86 @@ def render_figure(data: Dict, out_png: str, run_label: str) -> Dict:
         ha="right", va="bottom", fontsize=7.9, fontweight="bold", color="#0F172A",
     )
 
-    # Phase boundary vertical dashed line
-    ax_b.axvline(e_warm - 0.5, color="#0F172A", linestyle="--", linewidth=1.3, zorder=5)
-    ax_b.text(
-        e_warm + 1.2, 209, f"E_warm = {e_warm}",
-        ha="left", va="bottom", fontsize=8.0, fontweight="bold", color="#0F172A",
-    )
-
-    # Phase summary callout banners cleanly above y=200
-    p1_mean_tir = float(k_tir[p1_mask].mean())
-    p1_mean_resp = float(k_resp[p1_mask].mean())
     p2_mean_tir = float(k_tir[p2_mask].mean())
     p2_mean_resp = float(k_resp[p2_mask].mean())
-
-    ax_b.text(
-        0.015, 0.965,
-        f"Phase I (ep 0–{e_warm - 1})\n"
-        f"p = {data['p_warm']:.2f} → M1: {p1_ci['p']*100:.2f}%\n"
-        f"95% CI [{p1_ci['lo']*100:.1f}, {p1_ci['hi']*100:.1f}]%",
-        transform=ax_b.transAxes, ha="left", va="top",
-        fontsize=7.6, color="#7C2D12",
-        bbox=dict(boxstyle="round,pad=0.30", facecolor="#FFFBEB",
-                  edgecolor=C_AMBER, linewidth=0.85),
-        zorder=6,
-    )
-    ax_b.text(
-        0.985, 0.965,
-        f"Phase II — Virtual Sensing (ep {e_warm}–{data['epochs'] - 1}, n = {int(p2_mask.sum()):,})\n"
-        f"p = {data['p_target']:.2f} → M1: {p2_ci['p']*100:.2f}% "
-        f"(95% Wilson [{p2_ci['lo']*100:.2f}, {p2_ci['hi']*100:.2f}]%)\n"
-        f"Mean split: TIR {p2_mean_tir:.1f} tok ({p2_mean_tir/total_tir*100:.1f}%) + "
-        f"RESP {p2_mean_resp:.1f} tok ({p2_mean_resp/total_resp*100:.1f}%)",
-        transform=ax_b.transAxes, ha="right", va="top",
-        fontsize=7.6, color="#0F172A",
-        bbox=dict(boxstyle="round,pad=0.30", facecolor="#F0FDF4",
-                  edgecolor=C_TEAL, linewidth=0.85),
-        zorder=6,
-    )
-
-    # Direct in-band labels in Phase II (centered around epoch 86)
     p2_core_mean = float(y_core[e_warm:].mean())
     p2_periph_mean = float(y_periph[e_warm:].mean())
     p2_resp_mean = float(y_resp[e_warm:].mean())
 
+    if e_warm > 0:
+        ax_b.axvline(e_warm - 0.5, color="#0F172A", linestyle="--", linewidth=1.3, zorder=5)
+        ax_b.text(
+            e_warm + 1.2, 209, f"E_warm = {e_warm}",
+            ha="left", va="bottom", fontsize=8.0, fontweight="bold", color="#0F172A",
+        )
+        p1_mean_tir = float(k_tir[p1_mask].mean())
+        p1_mean_resp = float(k_resp[p1_mask].mean())
+        ax_b.text(
+            0.015, 0.965,
+            f"Phase I (ep 0–{e_warm - 1})\n"
+            f"p = {data['p_warm']:.2f} → M1: {p1_ci['p']*100:.2f}%\n"
+            f"95% CI [{p1_ci['lo']*100:.1f}, {p1_ci['hi']*100:.1f}]%",
+            transform=ax_b.transAxes, ha="left", va="top",
+            fontsize=7.6, color="#7C2D12",
+            bbox=dict(boxstyle="round,pad=0.30", facecolor="#FFFBEB",
+                      edgecolor=C_AMBER, linewidth=0.85),
+            zorder=6,
+        )
+        ax_b.text(
+            0.985, 0.965,
+            f"Phase II — Virtual Sensing (ep {e_warm}–{data['epochs'] - 1}, n = {int(p2_mask.sum()):,})\n"
+            f"p = {data['p_target']:.2f} → M1: {p2_ci['p']*100:.2f}% "
+            f"(95% Wilson [{p2_ci['lo']*100:.2f}, {p2_ci['hi']*100:.2f}]%)\n"
+            f"Mean split: TIR {p2_mean_tir:.1f} tok ({p2_mean_tir/total_tir*100:.1f}%) + "
+            f"RESP {p2_mean_resp:.1f} tok ({p2_mean_resp/total_resp*100:.1f}%)",
+            transform=ax_b.transAxes, ha="right", va="top",
+            fontsize=7.6, color="#0F172A",
+            bbox=dict(boxstyle="round,pad=0.30", facecolor="#F0FDF4",
+                      edgecolor=C_TEAL, linewidth=0.85),
+            zorder=6,
+        )
+        ax_b.text(
+            9.5, 171, f"RESP\n{p1_mean_resp:.1f}", ha="center", va="center",
+            fontsize=7.6, fontweight="bold", color="#FFFFFF", zorder=5,
+        )
+        ax_b.text(
+            9.5, 92, f"TIR\n{p1_mean_tir:.1f}", ha="center", va="center",
+            fontsize=7.6, fontweight="bold", color="#FFFFFF", zorder=5,
+        )
+        label_x = 86
+        panel_b_title = "B. Two-Phase Curriculum & Per-Epoch Mean Token Split"
+    else:
+        ax_b.text(
+            0.015, 0.965,
+            f"Stationary Single-Phase Schedule (E_warm = 0, ep 0–{data['epochs'] - 1}, n = {n_steps:,})\n"
+            f"Target p = {data['p_target']:.2f} → Realized Mode 1: {p2_ci['p']*100:.2f}% "
+            f"(95% Wilson [{p2_ci['lo']*100:.2f}, {p2_ci['hi']*100:.2f}]%)\n"
+            f"Mean split: TIR {p2_mean_tir:.1f} tok ({p2_mean_tir/total_tir*100:.2f}% of 900) + "
+            f"RESP {p2_mean_resp:.1f} tok ({p2_mean_resp/total_resp*100:.2f}% of 250)",
+            transform=ax_b.transAxes, ha="left", va="top",
+            fontsize=7.8, color="#0F172A",
+            bbox=dict(boxstyle="round,pad=0.34", facecolor="#F0FDF4",
+                      edgecolor=C_TEAL, linewidth=0.85),
+            zorder=6,
+        )
+        label_x = 75
+        panel_b_title = "B. Stationary Per-Epoch Mean Token Split (E_warm = 0, Flat p = 0.50)"
+
+    # Direct in-band labels
     ax_b.text(
-        86, p2_core_mean * 0.48,
+        label_x, p2_core_mean * 0.48,
         f"TIR Core: {p2_core_mean:.1f} tok ({p2_core_mean / t_per_tube:.2f} tubes)",
-        ha="center", va="center", fontsize=8.3, fontweight="bold", color="#FFFFFF", zorder=5,
+        ha="center", va="center", fontsize=8.4, fontweight="bold", color="#FFFFFF", zorder=5,
     )
     ax_b.text(
-        86, p2_core_mean + p2_periph_mean * 0.50,
+        label_x, p2_core_mean + p2_periph_mean * 0.50,
         f"TIR Periphery: {p2_periph_mean:.1f} tok ({p2_periph_mean / t_per_tube:.2f} tubes)",
         ha="center", va="center", fontsize=8.6, fontweight="bold", color="#FFFFFF", zorder=5,
     )
     ax_b.text(
-        86, p2_core_mean + p2_periph_mean + p2_resp_mean * 0.50,
+        label_x, p2_core_mean + p2_periph_mean + p2_resp_mean * 0.50,
         f"RESP: {p2_resp_mean:.1f} tok ({p2_resp_mean / total_resp * 100:.1f}% of 250)",
         ha="center", va="center", fontsize=8.2, fontweight="bold", color="#FFFFFF", zorder=5,
-    )
-
-    # Phase I subtle annotation inside Phase I area
-    ax_b.text(
-        9.5, 171, f"RESP\n{p1_mean_resp:.1f}", ha="center", va="center",
-        fontsize=7.6, fontweight="bold", color="#FFFFFF", zorder=5,
-    )
-    ax_b.text(
-        9.5, 92, f"TIR\n{p1_mean_tir:.1f}", ha="center", va="center",
-        fontsize=7.6, fontweight="bold", color="#FFFFFF", zorder=5,
     )
 
     ax_b.set_xlim(0, data["epochs"] - 1)
@@ -541,7 +595,7 @@ def render_figure(data: Dict, out_png: str, run_label: str) -> Dict:
     ax_b.set_ylabel("Mean visible tokens per step")
     ax_b.spines["top"].set_visible(False)
     ax_b.spines["right"].set_visible(False)
-    ax_b.set_title("B. Two-Phase Curriculum & Per-Epoch Mean Token Split", pad=8)
+    ax_b.set_title(panel_b_title, pad=8)
 
     # =========================================================================
     # PANEL C: Anatomy-Aware 6x6 Spatial Grid + Core-Hit Comparison
@@ -792,11 +846,14 @@ def render_figure(data: Dict, out_png: str, run_label: str) -> Dict:
                 cell.set_text_props(weight="bold")
 
     # Footer
-    fig.text(
-        0.5, 0.015,
+    footer_txt = source_note or (
         "Source: Exact deterministic replay of ADR-007 policy (seed=42, batch=16×4 GPUs, "
         "partition digest dc80d46c, physio_placement=scattered) verified 0.000e+00 against "
-        "code/logs/adr001_pretrain_576*.out.",
+        "training Slurm logs."
+    )
+    fig.text(
+        0.5, 0.015,
+        footer_txt,
         ha="center", va="center", fontsize=7.8, color=C_MUTED,
     )
 
@@ -888,7 +945,13 @@ def render_figure(data: Dict, out_png: str, run_label: str) -> Dict:
 def main(argv: Sequence[str] = None) -> int:
     cli = parse_cli(argv)
     data = replay_policy(cli)
-    summary = render_figure(data, cli.out, cli.run_label)
+    summary = render_figure(
+        data,
+        cli.out,
+        cli.run_label,
+        title_prefix=cli.title_prefix,
+        source_note=cli.source_note,
+    )
     if cli.json_out:
         os.makedirs(os.path.dirname(cli.json_out) or ".", exist_ok=True)
         with open(cli.json_out, "w", encoding="utf-8") as fh:

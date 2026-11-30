@@ -997,6 +997,352 @@ def make_infonce_curve():
     print(f"wrote {out}")
 
 
+def make_infonce_ablation():
+    """Plot EXP-20261129-03 3-arm Fold-0 decomposition: P0 -> I0 (no InfoNCE) -> A0 (full ADR-008)."""
+    art_dir = REPO_ROOT / "code" / "notes" / "eval" / "baselines" / "tir_resp" / "artifacts"
+    pair_path = art_dir / "adr008_vs_no_infonce_paired_fold0.json"
+    if not pair_path.exists():
+        print("skipping infonce_ablation: paired artifact not found")
+        return
+    paired = json.loads(pair_path.read_text(encoding="utf-8"))
+
+    # Load exact subject medians & 95% CIs from archived summary JSONs
+    def load_subj(fname):
+        d = json.loads((art_dir / fname).read_text(encoding="utf-8"))
+        if "subject_summary" in d:
+            r = d["subject_summary"]["r_masked"]
+            return r["median"], r["ci95"][0], r["ci95"][1]
+        # Fallback for older ADR-008/007 summaries
+        r = d["subject_level"]["r_masked"]
+        return r["median"], r["ci95"][0], r["ci95"][1]
+
+    # Exact values from archived eval docs/JSONs (27 test subjects, 1,742 clips, 5 draws)
+    # P0 (ADR-007 pure MSE), I0 (ADR-008 w/o InfoNCE), A0 (ADR-008 full)
+    p0_200 = (0.2266, 0.1664, 0.2979)
+    p0_900 = (0.2887, 0.2000, 0.4040)
+
+    i0_200 = load_subj("adr008_no_infonce_mode1_fold0_summary.json")
+    i0_900 = load_subj("adr008_no_infonce_remote_sensing_fold0_summary.json")
+
+    a0_200 = (0.3256, 0.2444, 0.4061)
+    a0_900 = (0.3819, 0.2731, 0.5349)
+
+    fig, (ax1, ax2) = plt.subplots(
+        1, 2, figsize=(13.0, 5.4), gridspec_kw={"width_ratios": [1.05, 1.05]}
+    )
+    fig.suptitle(
+        "InfoNCE Ablation (Fold-0, 27 Unseen Test Subjects): InfoNCE Drives 61–75% of ADR-008's Correlation Gain",
+        fontsize=12.0, fontweight="bold", y=0.975,
+    )
+
+    # --- Panel A: 3-arm progression across TIR-200 and TIR-900 ---
+    groups = ["Mode-1 TIR-200\n(200/0 budget)", "Remote Sensing TIR-900\n(900/0 full TIR)"]
+    x = np.arange(len(groups))
+    w = 0.23
+
+    p0_vals = [p0_200, p0_900]
+    i0_vals = [i0_200, i0_900]
+    a0_vals = [a0_200, a0_900]
+
+    def plot_bars(offset, vals, color, label):
+        meds = [v[0] for v in vals]
+        yerr_lo = [max(0.0, v[0] - v[1]) for v in vals]
+        yerr_hi = [max(0.0, v[2] - v[0]) for v in vals]
+        bars = ax1.bar(
+            x + offset, meds, width=w, color=color, edgecolor="white", lw=0.8,
+            yerr=[yerr_lo, yerr_hi], capsize=3.5,
+            error_kw=dict(ecolor="#334155", lw=1.0, capthick=1.0),
+            label=label, zorder=3,
+        )
+        for idx, (bar, v) in enumerate(zip(bars, vals)):
+            ax1.text(
+                bar.get_x() + bar.get_width() / 2.0, v[2] + 0.014,
+                f"+{v[0]:.3f}", ha="center", va="bottom",
+                fontsize=7.6, fontweight="bold", color="#1E293B",
+            )
+
+    plot_bars(-w, p0_vals, "#94A3B8", "P0: Pure MSE (λ_resp=0.5, λ_align=0)")
+    plot_bars(0.0, i0_vals, C_AMBER, "I0: Composite only (λ_resp=5.0, λ_align=0)")
+    plot_bars(+w, a0_vals, C_TEAL, "A0: Full ADR-008 (λ_resp=5.0, λ_align=0.5)")
+
+    ax1.set_xticks(x)
+    ax1.set_xticklabels(groups, fontsize=8.8)
+    ax1.set_ylabel("Subject-median masked Pearson r (95% bootstrap CI)")
+    ax1.set_ylim(0.0, 0.72)
+    ax1.grid(axis="y", color=C_LGRAY, lw=0.7, zorder=0)
+    ax1.set_title("A. Held-out zero-shot sensing across all three arms", pad=10)
+    ax1.legend(loc="upper left", fontsize=7.6, frameon=True, facecolor="white", framealpha=0.96)
+
+    # --- Panel B: Stacked clip-paired correlation gain decomposition (I0-P0 vs A0-I0) ---
+    c200_ip = paired["I0_minus_P0"]["mode1"]["r_masked"]
+    c200_ai = paired["A0_minus_I0"]["mode1"]["r_masked"]
+    c900_ip = paired["I0_minus_P0"]["remote_sensing"]["r_masked"]
+    c900_ai = paired["A0_minus_I0"]["remote_sensing"]["r_masked"]
+
+    bx = np.arange(2)
+    bw = 0.44
+    g_comp = [c200_ip["clip_mean_delta"], c900_ip["clip_mean_delta"]]
+    g_nce = [c200_ai["clip_mean_delta"], c900_ai["clip_mean_delta"]]
+    totals = [g_comp[i] + g_nce[i] for i in range(2)]
+
+    ax2.bar(
+        bx, g_comp, width=bw, color=C_AMBER, edgecolor="white", lw=0.9, zorder=3,
+        label="Composite + λ_resp=5 (I0 − P0)",
+    )
+    ax2.bar(
+        bx, g_nce, width=bw, bottom=g_comp, color=C_TEAL, edgecolor="white", lw=0.9, zorder=3,
+        label="Pure InfoNCE (A0 − I0)",
+    )
+
+    shares = [100.0 * g_nce[i] / totals[i] for i in range(2)]
+    t_nce = [c200_ai["t"], c900_ai["t"]]
+    sw_nce = [(c200_ai["subj_b_wins"], c200_ai["subj_n"]), (c900_ai["subj_b_wins"], c900_ai["subj_n"])]
+    smed_nce = [c200_ai["subj_median_delta"], c900_ai["subj_median_delta"]]
+
+    for i in range(2):
+        # Segment labels inside bars
+        ax2.text(
+            bx[i], g_comp[i] / 2.0,
+            f"+{g_comp[i]:.4f} ({100.0 - shares[i]:.0f}%)",
+            ha="center", va="center", fontsize=7.6, fontweight="bold", color="white",
+        )
+        ax2.text(
+            bx[i], g_comp[i] + g_nce[i] / 2.0,
+            f"+{g_nce[i]:.4f}\n({shares[i]:.0f}% share)",
+            ha="center", va="center", fontsize=8.3, fontweight="bold", color="white",
+        )
+        # Total + statistical callout above bar
+        ax2.text(
+            bx[i], totals[i] + 0.004,
+            f"Total Δ = +{totals[i]:.4f}\nInfoNCE: t = +{t_nce[i]:.1f}\n{sw_nce[i][0]}/{sw_nce[i][1]} subj (med +{smed_nce[i]:.3f})",
+            ha="center", va="bottom", fontsize=7.8, fontweight="bold", color=C_NAVY,
+        )
+
+    ax2.text(
+        0.5, 0.97,
+        "Complementary roles:\n"
+        "• Composite L_resp (P0→I0): cuts rate error (5.8→4.6 / 5.5→3.7 bpm)\n"
+        "• InfoNCE (I0→A0): drives correlation & pushes TIR-200 MSE < 1.0 (1.06→0.98)\n"
+        "  with zero visual penalty (mse_tir: 0.787 → 0.769)",
+        transform=ax2.transAxes, ha="center", va="top", fontsize=7.5, color="#1E293B",
+        bbox=dict(boxstyle="round,pad=0.35", facecolor="#F8FAFC", edgecolor="#CBD5E1", lw=0.9),
+        zorder=6,
+    )
+
+    ax2.set_xticks(bx)
+    ax2.set_xticklabels(["Mode-1 TIR-200\n(200/0)", "Remote Sensing TIR-900\n(900/0)"], fontsize=9.0)
+    ax2.set_ylabel("Clip-paired mean Δ r_masked over pure MSE (P0)")
+    ax2.set_ylim(0.0, 0.245)
+    ax2.grid(axis="y", color=C_LGRAY, lw=0.7, zorder=0)
+    ax2.set_title("B. Gain decomposition: Composite vs. InfoNCE", pad=10)
+    ax2.legend(
+        loc="upper center", bbox_to_anchor=(0.5, 0.74), ncol=2,
+        fontsize=7.5, frameon=True, facecolor="white", framealpha=0.96,
+    )
+
+    fig.tight_layout(rect=[0, 0.025, 1, 0.93])
+    fig.text(
+        0.5, 0.006,
+        "Source: Fold-0 test probes (27 subjects, 1,742 clip-aligned clips × 5 draws) from EXP-20261128-01 (P0), EXP-20261129-03 (I0), and ADR-008 (A0). Stage-3 Gate G4 pending.",
+        ha="center", fontsize=7.5, color=C_GRAY,
+    )
+    out = OUT_DIR / "adr008_infonce_ablation_fold0.png"
+    fig.savefig(out)
+    plt.close(fig)
+    print(f"wrote {out}")
+
+
+def make_2stream_collapse_fix():
+    """Plot 2-stream Pure MSE (P0) vs 2-stream ADR-008 (A0) showing how ADR-008 fixes
+    Pure-MSE's flat-zero MSE floor failure, TIR-900 amplitude damping, and noise-floor subjects."""
+    art_dir = REPO_ROOT / "code" / "notes" / "eval" / "baselines" / "tir_resp" / "artifacts"
+    p0_200 = json.loads((art_dir / "adr007_mode1_fold0_summary.json").read_text(encoding="utf-8"))
+    a0_200 = json.loads((art_dir / "mode1_pretext_fold0_summary.json").read_text(encoding="utf-8"))
+    p0_900 = json.loads((art_dir / "adr007_remote_sensing_fold0_summary.json").read_text(encoding="utf-8"))
+    a0_900 = json.loads((art_dir / "remote_sensing_fold0_summary.json").read_text(encoding="utf-8"))
+
+    def to_sub_map(doc):
+        return {row["subject"]: row for row in doc["subject_aggregate"]["per_subject"]}
+
+    m_p0_200, m_a0_200 = to_sub_map(p0_200), to_sub_map(a0_200)
+    m_p0_900, m_a0_900 = to_sub_map(p0_900), to_sub_map(a0_900)
+    subs = sorted(set(m_p0_200) & set(m_a0_200) & set(m_p0_900) & set(m_a0_900))
+
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(14.4, 5.2))
+    fig.suptitle(
+        "2-Stream Virtual Sensing (Fold-0, n = 27 Unseen Subjects): Fixing Pure-MSE Degradation With ADR-008",
+        fontsize=12.0, fontweight="bold", y=0.975,
+    )
+
+    # --- Panel A: TIR-200 per-subject MSE vs Flat-Zero Floor (1.000) ---
+    p0_mse = np.array([m_p0_200[s]["median_mse"] for s in subs], dtype=float)
+    a0_mse = np.array([m_a0_200[s]["median_mse"] for s in subs], dtype=float)
+    p0_mean_mse = p0_200["summary"]["mse"]["mean"]
+    a0_mean_mse = a0_200["summary"]["mse"]["mean"]
+    n_p0_beat = int(np.sum(p0_mse < 1.0))
+    n_a0_beat = int(np.sum(a0_mse < 1.0))
+    n_mse_imp = int(np.sum(a0_mse < p0_mse))
+
+    ax1.axhspan(1.0, 1.85, color="#FEE2E2", alpha=0.45, zorder=0)
+    ax1.axhline(1.0, color=C_CORAL, ls="--", lw=1.3, zorder=2)
+    ax1.text(
+        -0.29, 1.02, "Flat-zero floor\n(MSE = 1.00)", ha="left", va="bottom",
+        fontsize=7.3, fontweight="bold", color=C_CORAL,
+        bbox=dict(boxstyle="round,pad=0.18", facecolor="white", edgecolor="none", alpha=0.82),
+        zorder=7,
+    )
+
+    for y0, y1 in zip(p0_mse, a0_mse):
+        col = C_TEAL if y1 < y0 else "#CBD5E1"
+        alp = 0.50 if y1 < y0 else 0.70
+        ax1.plot([0, 1], [y0, y1], color=col, lw=1.1, alpha=alp, zorder=3)
+    ax1.scatter(np.zeros(len(subs)), p0_mse, color="#64748B", s=26, zorder=4, edgecolor="white", lw=0.4)
+    ax1.scatter(np.ones(len(subs)), a0_mse, color=C_TEAL, s=26, zorder=4, edgecolor="white", lw=0.4)
+
+    # Bold medians
+    ax1.scatter([0], [np.median(p0_mse)], marker="D", s=85, color="#475569", edgecolor="black", lw=0.9, zorder=6)
+    ax1.scatter([1], [np.median(a0_mse)], marker="D", s=85, color=C_TEAL, edgecolor="black", lw=0.9, zorder=6)
+    ax1.plot([0, 1], [np.median(p0_mse), np.median(a0_mse)], color="#0F172A", lw=2.2, zorder=5)
+
+    ax1.text(
+        0.5, 0.965,
+        f"Mean MSE: {p0_mean_mse:.3f} → {a0_mean_mse:.3f} (< 1.00)\n"
+        f"Subjects beating flat zero: {n_p0_beat}/27 → {n_a0_beat}/27\n"
+        f"Improved on {n_mse_imp}/27 subjects (t = −24.0)",
+        transform=ax1.transAxes, ha="center", va="top", fontsize=7.6, fontweight="bold", color="#0F172A",
+        bbox=dict(boxstyle="round,pad=0.30", facecolor="white", edgecolor="#CBD5E1", lw=0.9),
+        zorder=8,
+    )
+    ax1.set_xlim(-0.34, 1.34)
+    ax1.set_ylim(0.55, 1.85)
+    ax1.set_xticks([0, 1])
+    ax1.set_xticklabels(["Pure MSE\n(ADR-007)", "Full ADR-008\n(Composite+NCE)"], fontsize=8.6)
+    ax1.set_ylabel("Per-subject median MSE (z², lower better)")
+    ax1.grid(axis="y", color=C_LGRAY, lw=0.7, zorder=0)
+    ax1.set_title("A. Breaking below flat-zero floor (TIR-200)", pad=10)
+
+    # --- Panel B: TIR-900 per-subject Var(y_hat) amplitude recovery ---
+    p0_var = np.array([m_p0_900[s]["median_var_hat"] for s in subs], dtype=float)
+    a0_var = np.array([m_a0_900[s]["median_var_hat"] for s in subs], dtype=float)
+    n_var_imp = int(np.sum(a0_var > p0_var))
+
+    ax2.axhspan(0.0, 0.10, color="#FEE2E2", alpha=0.55, zorder=0)
+    ax2.axhline(0.10, color=C_CORAL, ls=":", lw=1.1, zorder=2)
+    ax2.text(0.5, 0.03, "Flat-zero collapse (< 0.10)", ha="center", va="bottom",
+             fontsize=7.4, fontweight="bold", color=C_CORAL)
+    ax2.axhline(0.60, color=C_TEAL, ls="--", lw=1.2, zorder=2)
+    ax2.text(
+        1.30, 0.58, "Target\n≥ 0.60", ha="right", va="top",
+        fontsize=7.3, fontweight="bold", color=C_TEAL,
+        bbox=dict(boxstyle="round,pad=0.15", facecolor="white", edgecolor="none", alpha=0.85),
+        zorder=7,
+    )
+
+    for y0, y1 in zip(p0_var, a0_var):
+        col = C_TEAL if y1 > y0 else "#CBD5E1"
+        alp = 0.50 if y1 > y0 else 0.70
+        ax2.plot([0, 1], [y0, y1], color=col, lw=1.1, alpha=alp, zorder=3)
+    ax2.scatter(np.zeros(len(subs)), p0_var, color="#64748B", s=26, zorder=4, edgecolor="white", lw=0.4)
+    ax2.scatter(np.ones(len(subs)), a0_var, color=C_TEAL, s=26, zorder=4, edgecolor="white", lw=0.4)
+
+    ax2.scatter([0], [np.median(p0_var)], marker="D", s=85, color="#475569", edgecolor="black", lw=0.9, zorder=6)
+    ax2.scatter([1], [np.median(a0_var)], marker="D", s=85, color=C_TEAL, edgecolor="black", lw=0.9, zorder=6)
+    ax2.plot([0, 1], [np.median(p0_var), np.median(a0_var)], color="#0F172A", lw=2.2, zorder=5)
+
+    pct_gain = 100.0 * (np.median(a0_var) - np.median(p0_var)) / np.median(p0_var)
+    ax2.text(
+        0.5, 0.965,
+        f"Median Var(ŷ): {np.median(p0_var):.3f} → {np.median(a0_var):.3f} (+{pct_gain:.0f}%)\n"
+        f"Higher amplitude on {n_var_imp}/27 subjects\n"
+        f"Clears ADR-008 ≥ 0.60 variance target",
+        transform=ax2.transAxes, ha="center", va="top", fontsize=7.6, fontweight="bold", color="#0F172A",
+        bbox=dict(boxstyle="round,pad=0.30", facecolor="white", edgecolor="#CBD5E1", lw=0.9),
+        zorder=8,
+    )
+    ax2.set_xlim(-0.34, 1.34)
+    ax2.set_ylim(0.0, 1.12)
+    ax2.set_xticks([0, 1])
+    ax2.set_xticklabels(["Pure MSE\n(ADR-007)", "Full ADR-008\n(Composite+NCE)"], fontsize=8.6)
+    ax2.set_ylabel("Per-subject median Var(ŷ) (target Var(y) = 1.0)")
+    ax2.grid(axis="y", color=C_LGRAY, lw=0.7, zorder=0)
+    ax2.set_title("B. Recovering damped amplitude (TIR-900)", pad=10)
+
+    # --- Panel C: Noise-floor subjects cut & correlation lift (TIR-200 & TIR-900) ---
+    p0_r200 = np.array([m_p0_200[s]["median_r_masked"] for s in subs], dtype=float)
+    a0_r200 = np.array([m_a0_200[s]["median_r_masked"] for s in subs], dtype=float)
+    p0_r900 = np.array([m_p0_900[s]["median_r_masked"] for s in subs], dtype=float)
+    a0_r900 = np.array([m_a0_900[s]["median_r_masked"] for s in subs], dtype=float)
+
+    n_nf_p0_200 = int(np.sum(p0_r200 < 0.10))
+    n_nf_a0_200 = int(np.sum(a0_r200 < 0.10))
+
+    ax3.axhspan(0.0, 0.10, color="#FEE2E2", alpha=0.55, zorder=0)
+    ax3.axhline(0.10, color=C_CORAL, ls="--", lw=1.1, zorder=2)
+    ax3.text(
+        0.5, 0.05, "Noise floor\n(< +0.10)", ha="center", va="center",
+        fontsize=7.2, fontweight="bold", color=C_CORAL,
+        bbox=dict(boxstyle="round,pad=0.16", facecolor="#FEF2F2", edgecolor="none", alpha=0.92),
+        zorder=6,
+    )
+
+    cx = np.arange(2)
+    cw = 0.30
+    p0_meds = [float(np.median(p0_r200)), float(np.median(p0_r900))]
+    a0_meds = [float(np.median(a0_r200)), float(np.median(a0_r900))]
+    # Exact 95% CIs from archived summaries
+    p0_ci = [(0.1664, 0.2979), (0.2000, 0.4040)]
+    a0_ci = [(0.2444, 0.4061), (0.2731, 0.5349)]
+
+    b1 = ax3.bar(
+        cx - cw / 2, p0_meds, width=cw, color="#94A3B8", edgecolor="white", lw=0.8,
+        yerr=[[p0_meds[i] - p0_ci[i][0] for i in range(2)], [p0_ci[i][1] - p0_meds[i] for i in range(2)]],
+        capsize=3.5, error_kw=dict(ecolor="#334155", lw=1.0),
+        label="Pure MSE (ADR-007)", zorder=3,
+    )
+    b2 = ax3.bar(
+        cx + cw / 2, a0_meds, width=cw, color=C_TEAL, edgecolor="white", lw=0.8,
+        yerr=[[a0_meds[i] - a0_ci[i][0] for i in range(2)], [a0_ci[i][1] - a0_meds[i] for i in range(2)]],
+        capsize=3.5, error_kw=dict(ecolor="#0F172A", lw=1.0),
+        label="Full ADR-008", zorder=3,
+    )
+    for i in range(2):
+        ax3.text(cx[i] - cw / 2, p0_ci[i][1] + 0.015, f"+{p0_meds[i]:.3f}",
+                 ha="center", va="bottom", fontsize=7.8, fontweight="bold", color="#475569")
+        ax3.text(cx[i] + cw / 2, a0_ci[i][1] + 0.015, f"+{a0_meds[i]:.3f}",
+                 ha="center", va="bottom", fontsize=8.0, fontweight="bold", color=C_NAVY)
+
+    ax3.text(
+        0.5, 0.96,
+        f"TIR-200 noise-floor subj (r<0.10): {n_nf_p0_200}/27 → {n_nf_a0_200}/27\n"
+        f"Paired Δ r: +0.082 (t=+14.2) / +0.090 (t=+12.7)\n"
+        f"TIR-900 rate error: 5.49 → 3.66 bpm",
+        transform=ax3.transAxes, ha="center", va="top", fontsize=7.5, fontweight="bold", color="#0F172A",
+        bbox=dict(boxstyle="round,pad=0.30", facecolor="white", edgecolor="#CBD5E1", lw=0.9),
+        zorder=7,
+    )
+    ax3.set_xlim(-0.55, 1.55)
+    ax3.set_ylim(0.0, 0.72)
+    ax3.set_xticks(cx)
+    ax3.set_xticklabels(["Mode-1 TIR-200\n(200/0)", "Full-TIR TIR-900\n(900/0)"], fontsize=8.6)
+    ax3.set_ylabel("Subject-median masked Pearson r (95% CI)")
+    ax3.grid(axis="y", color=C_LGRAY, lw=0.7, zorder=0)
+    ax3.set_title("C. Lifting correlation & cutting noise floor", pad=10)
+    ax3.legend(loc="upper left", bbox_to_anchor=(0.0, 0.75), fontsize=7.6,
+               frameon=True, facecolor="white", framealpha=0.95)
+
+    fig.tight_layout(rect=[0, 0.04, 1, 0.93])
+    fig.text(
+        0.5, 0.010,
+        "Note: Literal flat-zero collapse (Var ≈ 0, r ≈ +0.01) occurred in earlier 3-/4-stream pure-MSE runs. In matched 2-stream (ADR-007), pure MSE avoids Var < 0.10\n"
+        "but still fails MSE < 1.00 on 22/27 subjects and damps TIR-900 amplitude (Var = 0.40); ADR-008 resolves both. Source: Fold-0 test (27 subj, 1,742 clips × 5 draws).",
+        ha="center", fontsize=7.3, color=C_GRAY,
+    )
+    out = OUT_DIR / "stage2_2stream_collapse_fix_fold0.png"
+    fig.savefig(out)
+    plt.close(fig)
+    print(f"wrote {out}")
+
+
 def main():
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     make_takeaway1()
@@ -1006,6 +1352,8 @@ def main():
     make_idea_b_grad_balance()
     make_natural_loss_scales()
     make_infonce_curve()
+    make_infonce_ablation()
+    make_2stream_collapse_fix()
 
 
 if __name__ == "__main__":

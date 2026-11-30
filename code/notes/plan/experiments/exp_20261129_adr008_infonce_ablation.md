@@ -2,7 +2,7 @@
 
 - **Experiment ID**: `EXP-20261129-03`
 - **Author**: LeqiaoP1
-- **Status**: Ready to submit (Draft — **not submitted yet**); gated prerequisite `EXP-20261128-01` (matched pure-MSE ADR-007 comparator) is **complete**.
+- **Status**: Arm `I0` (`λ_align = 0.0`) Fold-0 Stage-2 & pretext probes **complete** (`checkpoint-0149.pth`, chain `57743418`–`57743444`, probe Slurm `57757592`, `rc=0 missing=0`) — outcome record in [`adr008_infonce_ablation_fold0.md`](../../eval/baselines/tir_resp/adr008_infonce_ablation_fold0.md) (Gate G3 strongly validates InfoNCE: `A0 > I0`); downstream Stage-3 Gate G4 pending.
 - **Associated ADR**: [`code/notes/design/ADR-008-composite-objective-and-cross-modal-alignment.md`](../../design/ADR-008-composite-objective-and-cross-modal-alignment.md) (§2.3 Mode-2-gated symmetric InfoNCE, §2.4 Contract 7 neutral `align_weight = 0.0`, §3.2–§3.3 verification gates, §4 rollback condition) and [`code/notes/design/ADR-007-two-stream-anatomy-aware-constant-budget-masking.md`](../../design/ADR-007-two-stream-anatomy-aware-constant-budget-masking.md) (unchanged two-stream masking & curriculum)
 - **Target Thesis Section**: Chapter 4 (Experiments — controlled Stage-2 ablation isolating whether ADR-008's Mode-2-gated symmetric InfoNCE alignment regularizer actually improves contactless respiratory sensing and encoder transfer beyond the composite waveform objective `MSE + 2·Pearson + 1·Spectral` + `signal_weight = 5.0` alone).
 
