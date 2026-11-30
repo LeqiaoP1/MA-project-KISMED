@@ -68,13 +68,10 @@ python runners/run_inspect_physio.py --subject F001 --task T1 --channel all
 #   wiring smoke slice (base, 768-d) ............ configs/pretrain/stage2_local.yaml
 #   VideoMAE K400 ViT-Base inheritance (768-d) .. configs/pretrain/stage2_local_pretrained.yaml
 #   VideoMAE SSV2 twin (the K400-vs-SSV2 A/B) ... configs/pretrain/stage2_local_pretrained_ssv2.yaml
-#   RANDOM-INIT ViT-Small, four streams ......... configs/pretrain/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml
+#   (four-stream ViT-Small random init is archived / out of scope:
+#    configs/pretrain/archive/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml;
+#    plan: code/notes/plan/experiments/archive/exp_20261121_fourstream_vits_random.md)
 python runners/run_pretrain.py -c configs/pretrain/stage2_local_pretrained.yaml
-# pre-training needs NO downloaded encoder: `pretrained_encoder: none` keeps the
-# model's trunc_normal_ init (logs "[stage1] random init"); required for
-# project_multimae_small, since no ViT-Small Stage-1 checkpoint is published
-python runners/run_pretrain.py \
-    -c configs/pretrain/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml
 
 # (2) Stage-3 waveform fine-tuning per branch (needs a Stage-2 encoder ckpt)
 python runners/run_waveform.py -c configs/finetune/bp.yaml

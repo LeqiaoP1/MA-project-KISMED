@@ -1,5 +1,13 @@
 """Four-stream Stage-2 dataset: ``tir`` + ``rgb2d`` + ``bp`` + ``resp``.
 
+.. note::
+   **Archived / Out of Scope (2026-11-30):** four-stream Stage-2 pre-training
+   is retired from this study (see
+   ``code/notes/plan/experiments/archive/exp_20261121_fourstream_vits_random.md``
+   and ``code/notes/eval/archive/tir_rgb2d_bp_resp/``). This dataset module is
+   retained read-only for provenance and unit-test compatibility; active
+   Stage-2 pre-training uses two-stream ``tir_roi`` (``tir,resp``).
+
 Contract
 --------
 ``TirRoiResp2DPretrainDataset`` already guarantees that ``tir``, ``rgb2d`` and

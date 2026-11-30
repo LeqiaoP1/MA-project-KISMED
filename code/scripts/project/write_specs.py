@@ -288,9 +288,9 @@ A THIRD cached stream so Stage 2 can run `tir` + `rgb2d` + `resp` on ONE clip wi
 
 **Frame source**: extracted `2D+3D/<S>/<T>/*.jpg` when present, else the members of `2D+3D/<S>.zip` decoded in memory via `cv2.imdecode` — `2D+3D` is **never extracted to disk**, so the cache is the only on-disk form of this stream.
 
-### 3.6 Four-stream Stage-2 (`tir` + `rgb2d` + `bp` + `resp`) — 2026-11-21
+### 3.6 Four-stream Stage-2 (`tir` + `rgb2d` + `bp` + `resp`) — 2026-11-21 *(Archived / Out of Scope 2026-11-30)*
 
-Adds the 1000 Hz BP waveform to the tri-modal window. Contract: `data/fourstream_dataset.py`; cache contract `data/bp_artefact.py` + `data/bp_windows.py`; preflight `notes/eval/baselines/tir_rgb2d_bp_resp/cache_preflight.md`.
+Adds the 1000 Hz BP waveform to the tri-modal window. Contract: `data/fourstream_dataset.py`; cache contract `data/bp_artefact.py` + `data/bp_windows.py`; archived preflight `notes/eval/archive/tir_rgb2d_bp_resp/cache_preflight.md`; archived plan `notes/plan/experiments/archive/exp_20261121_fourstream_vits_random.md`.
 
 | Piece | Name |
 |---|---|
@@ -298,7 +298,7 @@ Adds the 1000 Hz BP waveform to the tri-modal window. Contract: `data/fourstream
 | `data_set` | `tir_roi_resp_rgb2d_bp` — **Stage-2 only** (`build_dataset` refuses it) |
 | Streams | `streams: tir,rgb2d,bp,resp`; two visuals + two physiologies |
 | Builder | `build_tir_roi_rgb2d_bp_pretrain_dataset(args)` |
-| Config | `configs/pretrain/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml` |
+| Config | `configs/pretrain/archive/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml` *(archived)* |
 
 **Window**: the parent's `t_start`/`frame_start` is used unchanged. The BP window is `s = round(t_start*1000)`, `n = round(kept_seconds*1000) = seq_len`; a clip survives only when `bp_windows.usable(mask, s, n)` is true (the whole 8 s lies in one valid segment). The surviving `bp` window is z-scored per clip with the same `_normalize` used by `resp` (`ddof=0`). Output: `tir [B,3,T,96,96]`, `rgb2d [B,3,T,96,96]`, `resp [B,1,8000]`, `bp [B,1,8000]`.
 
@@ -1187,7 +1187,7 @@ python runners/run_pretrain.py -c configs/pretrain/stage2_local.yaml [--override
 | `stage2_local_rgb_roi_bp.yaml` | RGB face-ROI + BP, raw tree |
 | `stage2_local_tir_roi_resp.yaml` | TIR-ROI + RESP, raw tree |
 | `stage2_budget_tir_roi_resp_rgb2d.yaml` | TIR-ROI + `rgb2d` + RESP (`streams: tir,rgb2d,resp`) — the no-curriculum comparator at the ADR-005 geometry, HPC |
-| `stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml` | TIR-ROI + `rgb2d` + BP + RESP, ViT-Small random init — the four-stream ADR-002 arm |
+| `archive/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml` | *(Archived / out of scope)* TIR-ROI + `rgb2d` + BP + RESP, ViT-Small random init — retired four-stream ADR-002 arm |
 | `stage2_multimodal.yaml` | HPC full-data template, 800 epochs, input_size 224 |
 | `example.yaml` | Annotated reference template |
 
@@ -1311,6 +1311,42 @@ Available Slurm batch files (`code/scripts/hpc/`): `submit_sweep.sbatch` (the AD
 - `input_size: 224`, `epochs: 800`, `batch_size: 16`, `blr: 1.5e-4` (effective LR = `blr * total_batch / 256`)
 - `clip_stride: 1.0` (overlapping windows, more clips)
 - No `max_sessions` / `max_entries` limits
+
+#### 4.2.1 Compute placement rule — the login node is NOT a compute node
+
+The login host (`logc0003`, and any other `log*` node) exposes exactly **one
+communal `Tesla T4` (~15.4 GB)** shared by every logged-in user, and it is
+routinely saturated by other tenants' long-running jobs (measured 2026-11-28:
+two foreign `python3` processes pinned the device at 100 % utilisation for
+4 h 25 m and 10 h 26 m). Two properties make it unusable for any reported GPU
+work:
+
+1. **Throughput is unbounded.** A probe that needs ~10 min of exclusive T4 time
+   stretches by an unknown factor while it shares the device, so wall-clock
+   budgets and `--time` estimates stop meaning anything.
+2. **Processes die with the session.** A terminal-attached run is `SIGKILL`ed
+   the moment its terminal/SSH session is torn down, and it leaves **no
+   traceback** in the run log — the log simply stops. Measured 2026-11-28: an
+   ADR-017 evaluation chain died right after `preloaded 1742 clip(s) into host
+   RAM` and silently produced nothing for 2.5 h.
+
+**Rules**
+
+- **Never** run training, fine-tuning, or evaluation on a login node:
+  `run_pretrain.py`, `run_waveform.py`, `run_finetune.py`, `run_eval_recon.py`,
+  `run_evaluate*.py`, `run_au_probe.py`. Submit them instead — `sbatch`,
+  `scripts/hpc/submit.sh`, or `scripts/hpc/submit_pretrain_chain.sh` — on
+  `acc_short` (or `acc` / `acc_long`). The zero-shot probes in
+  `run_eval_recon.py` need only **1 GPU** (`--gres=gpu:a100:1`).
+- Allowed on a login node: CPU-only, no-GPU utilities
+  (`run_download_weights.py`, `run_build_*_cache.py --status/--check`,
+  `run_partition.py`), the zero-GPU Criterion-3a floor probe
+  (`run_probe_masking_baselines.py`), and file/log inspection. Keep each
+  command to a couple of minutes.
+- If a GPU smoke on the login node is truly unavoidable: confirm the device is
+  free with `nvidia-smi` first, cap it (`--max_clips` / `--max_entries 2`),
+  launch it under `setsid nohup … &` so a terminal teardown cannot kill it, and
+  never use its numbers as a reported result.
 
 ---
 

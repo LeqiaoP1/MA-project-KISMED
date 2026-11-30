@@ -38,7 +38,7 @@ per-clip z-score, so `Var(ŷ) = 0.47` with `r = 0.33` is internally consistent
 
 | arm | Mode-1 subject-median `r` | Mode-1 MSE |
 | :--- | ---: | ---: |
-| four-stream, pure MSE (`eval/baselines/tir_rgb2d_bp_resp/resp_recon_arms_ab.md`) | `+0.0062` | `1.025 z²` |
+| four-stream, pure MSE (`eval/archive/tir_rgb2d_bp_resp/resp_recon_arms_ab.md`) | `+0.0062` | `1.025 z²` |
 | three-stream, pure MSE (`eval/baselines/tir_rgb2d_resp/README.md`) | `+0.113` | `1.041 z²` |
 | **ADR-008 two-stream composite (this file)** | **`+0.326`** | **`0.963 z²`** |
 

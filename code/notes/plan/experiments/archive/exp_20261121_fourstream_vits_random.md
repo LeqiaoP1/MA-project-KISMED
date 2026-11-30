@@ -1,8 +1,17 @@
-# EXP-20261121-01: Four-stream Stage-2 pre-training (TIR + RGB2D + BP + RESP, ViT-Small, random init)
+# EXP-20261121-01: Four-stream Stage-2 pre-training (TIR + RGB2D + BP + RESP, ViT-Small, random init) *(Archived — Out of Scope)*
+
+> **Status: Archived (2026-11-30) — Out of Scope (four-stream pre-training retired).**
+> Four-stream Stage-2 pre-training (`tir,rgb2d,bp,resp`) is no longer in scope for this study.
+> Fold 0 completed 150 epochs on 2026-11-22 and its measured outcomes (including the zero-shot
+> Mode-1 collapse evidence cited by [`ADR-008`](../../../design/ADR-008-composite-objective-and-cross-modal-alignment.md))
+> are preserved read-only under [`code/notes/eval/archive/tir_rgb2d_bp_resp/`](../../../eval/archive/tir_rgb2d_bp_resp/).
+> The config is archived at `code/configs/pretrain/archive/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml`.
+> This protocol is preserved read-only for provenance and **must not be launched** (folds 1–4 are cancelled).
+> - **Active research track**: two-stream `tir,resp` under [`ADR-007`](../../../design/ADR-007-two-stream-anatomy-aware-constant-budget-masking.md) / [`ADR-008`](../../../design/ADR-008-composite-objective-and-cross-modal-alignment.md) / [`ADR-017`](../../../design/ADR-017-masked-span-physio-placement.md); see [`code/notes/plan/README.md`](../../README.md).
 
 - **Experiment ID**: `EXP-20261121-01`
 - **Author**: LeqiaoP1
-- **Status**: **Ready (P0 cleared)**. The local fold-0 dev smoke passed on 2026-11-21; see `code/notes/eval/baselines/tir_rgb2d_bp_resp/stage2_smoke.md`. The first target-hardware run is the one-fold HPC smoke.
+- **Historical Status (2026-11-22)**: Fold 0 completed 150 epochs (`code/notes/eval/archive/tir_rgb2d_bp_resp/fold0_pretrain_150ep.md`); local smoke passed (`code/notes/eval/archive/tir_rgb2d_bp_resp/stage2_smoke.md`). Retired 2026-11-30.
 - **Associated ADR**: `code/notes/design/archive/ADR-002-asymmetric-multimodal-masking.md` (masking); `code/notes/design/ADR-012-rgb2d-native-memmap-roi-cache.md` (rgb2d contract)
 - **Target Thesis Section**: Chapter 4, Stage-2 modality ablation / four-stream representation study
 
@@ -36,12 +45,12 @@
 - **Falsifiable hypothesis**: At the ADR-002 geometry (8 s clip, `temporal_stride=2`, `tubelet=4,16,16`, `input_size=96`, `fs=1000`, `sig_kernel=32`), the constant-budget policy is feasible for **four** streams (two visuals + two 1 kHz physiologies), and a randomly initialised 384-d ViT-Small trains at least one epoch with `n_batch == 350` on every step, per-stream counts inside the caps/floors, both modes observed, and finite losses. The hypothesis is falsified by any budget, cap, mode-coverage, or finiteness violation.
 - **Exact parameter delta**: add `bp` to the existing `tir,rgb2d,resp` arm; switch `model` from `project_multimae_base` to `project_multimae_small`; switch initialisation from `videomae:k400` to random; set `clip_stride: 4.0`; keep the ADR-002 geometry and seven masking keys.
 - **Baseline**: `None` for the primary infrastructure gate. The verified `code/notes/eval/dataset_inspection/rgb2d/resp_recon_zeroshot.md` numbers are **not** a valid comparator for this run because they are ViT-Base + VideoMAE-K400, not ViT-Small + random. A matched 3-stream ViT-Small random-init control is defined in §5.4; it uses the existing `data_set: tir_roi_resp_rgb2d`.
-- **Expected decision**: Accept the infrastructure gate if G1–G5 pass. The local fold-0 dev smoke passed all five on 2026-11-21 (`code/notes/eval/baselines/tir_rgb2d_bp_resp/stage2_smoke.md`). Do **not** claim a RESP-accuracy gain: the per-stream decoder has no cross-modal path when a stream is fully masked (`code/notes/eval/dataset_inspection/rgb2d/resp_recon_zeroshot.md`, “hidden” probe), so BP is not expected to improve RESP reconstruction.
+- **Expected decision**: Accept the infrastructure gate if G1–G5 pass. The local fold-0 dev smoke passed all five on 2026-11-21 (`code/notes/eval/archive/tir_rgb2d_bp_resp/stage2_smoke.md`). Do **not** claim a RESP-accuracy gain: the per-stream decoder has no cross-modal path when a stream is fully masked (`code/notes/eval/dataset_inspection/rgb2d/resp_recon_zeroshot.md`, “hidden” probe), so BP is not expected to improve RESP reconstruction.
 - **Rollback**: restore `streams: tir,rgb2d,resp`, `data_set: tir_roi_resp_rgb2d`, `model: project_multimae_base`, `pretrained_encoder: videomae:k400`, `clip_stride: 2.0`.
 
 ### 0.4 P0 prerequisite gates (all cleared)
 
-**State (2026-11-21).** P0-A, P0-B and P0-D are implemented; P0-C is the live ADR-002 policy; the four caches are complete and preflighted. P0-E remains optional and unimplemented. The table below is the original blocker audit; measured evidence is in `code/notes/eval/baselines/tir_rgb2d_bp_resp/cache_preflight.md`, `stage2_smoke.md` and `full_dataset_preflight.md`.
+**State (2026-11-21).** P0-A, P0-B and P0-D are implemented; P0-C is the live ADR-002 policy; the four caches are complete and preflighted. P0-E remains optional and unimplemented. The table below is the original blocker audit; measured evidence is in `code/notes/eval/archive/tir_rgb2d_bp_resp/cache_preflight.md`, `stage2_smoke.md` and `full_dataset_preflight.md`.
 
 | Gate | Blocker | Evidence | What must land before any run |
 |---|---|---|---|
@@ -51,7 +60,7 @@
 | **P0-D** | No pretrain-only HPC sweep. | `scripts/hpc/submit_sweep.sh` always runs `run_waveform.py` (Stage 3) after Stage 2. No pretrain-only `.sbatch` exists in `scripts/hpc/`. | Add a pretrain-only wrapper (or a verified `SKIP_STAGE3` guard) before submitting five folds. Using `submit_sweep.sbatch` unmodified would violate “pre-training only”. |
 | **P0-E** (optional, only for §5.4) | The zero-shot evaluator has no `--kept_bp` pin. | `runners/run_eval_recon.py:pin_masking` assigns `want[s] = 1.0` to any declared stream without a flag, then clamps BP to its 125-token cap, consuming visual budget. | Add an explicit BP pin (e.g. `--kept_bp 0.0`) so the 4-stream and 3-stream arms are evaluated with the same visual budget. |
 
-**Cache verdict (2026-11-21).** The four artefacts are built, key-compatible and parity-checked: TIR-ROI 1385 cached / 0 missing, RGB2D px112 1360 / 0 missing, RESP 1000 Hz 1399 / 0 missing, BP 1400 / 0 missing. The BP 8 s / 4 s-hop usable yield is 98.14 % (13,278 / 13,530 windows). Measured evidence: `code/notes/eval/baselines/tir_rgb2d_bp_resp/cache_preflight.md`.
+**Cache verdict (2026-11-21).** The four artefacts are built, key-compatible and parity-checked: TIR-ROI 1385 cached / 0 missing, RGB2D px112 1360 / 0 missing, RESP 1000 Hz 1399 / 0 missing, BP 1400 / 0 missing. The BP 8 s / 4 s-hop usable yield is 98.14 % (13,278 / 13,530 windows). Measured evidence: `code/notes/eval/archive/tir_rgb2d_bp_resp/cache_preflight.md`.
 
 ---
 
@@ -71,7 +80,7 @@
 - **Stage**: Stage 2 pre-training
 - **Runner**: `code/runners/run_pretrain.py`
 - **Base Config**: `code/configs/pretrain/stage2_budget_tir_roi_resp_rgb2d.yaml`
-- **Config File**: `code/configs/pretrain/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml`
+- **Config File**: `code/configs/pretrain/archive/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml`
 - **Output Artifacts Directory**: `$EXP_ROOT/fold<k>/stage2/`
 - **Initial Checkpoint**: none (explicit random init, `pretrained_encoder: none`).
 
@@ -173,7 +182,7 @@ Inside a Slurm job `WANDB_MODE` defaults to `offline` (compute nodes have no egr
 ## 3. Data and Split Provenance
 
 - **Dataset**: `tir_roi_resp_rgb2d_bp` (proposed, P0-A). Dataset class: a four-stream extension of `TirRoiResp2DPretrainDataset` that preserves the parent’s `frame_start`/`frame_end` and adds the BP window on the same 1000 Hz grid.
-- **Subjects/Sessions/Windows**: **Measured** on the full partition (2026-11-21, `code/notes/eval/baselines/tir_rgb2d_bp_resp/full_dataset_preflight.md`). `train` 6648 / 6386 / 6785 / 6307 / 6284 clips and `val` 1106 / 854 / 942 / 977 / 971 clips for folds 0–4; Stage 2 builds only `train`/`val`. The tri-modal fold-0 test set (3099 clips / 204 sessions / 27 subjects) is unchanged by this arm.
+- **Subjects/Sessions/Windows**: **Measured** on the full partition (2026-11-21, `code/notes/eval/archive/tir_rgb2d_bp_resp/full_dataset_preflight.md`). `train` 6648 / 6386 / 6785 / 6307 / 6284 clips and `val` 1106 / 854 / 942 / 977 / 971 clips for folds 0–4; Stage 2 builds only `train`/`val`. The tri-modal fold-0 test set (3099 clips / 204 sessions / 27 subjects) is unchanged by this arm.
 - **Partition**: `<exp_root>/fold<k>/partition.json`
 - **Split Policy**: `split_seed=42`, `split_stratify=sex`, subject-disjoint train/val/test roles.
 - **Fold Scope**: five folds, `fold 0..4`; Stage 2 builds only `train` and `val`, never `test`.
@@ -269,7 +278,7 @@ The ViT-Base numbers in `code/notes/eval/dataset_inspection/rgb2d/resp_recon_zer
 ## 6. Resource Envelope
 
 - **Hardware**: HPC, 4× RTX 6000 or 4× A100 (Slurm). Local smoke on 1 GPU.
-- **Peak VRAM Cap**: ≤ 24 GB per GPU at `batch_size=8`, 96 px, four streams, ViT-Small. **Measured**: 2.897 GB allocated / 3.271 GB reserved for one batch-8 step on a 15 GB T4 (the batch-1 smoke was 0.484 / 0.570 GB) — `code/notes/eval/baselines/tir_rgb2d_bp_resp/full_dataset_preflight.md` §2.
+- **Peak VRAM Cap**: ≤ 24 GB per GPU at `batch_size=8`, 96 px, four streams, ViT-Small. **Measured**: 2.897 GB allocated / 3.271 GB reserved for one batch-8 step on a 15 GB T4 (the batch-1 smoke was 0.484 / 0.570 GB) — `code/notes/eval/archive/tir_rgb2d_bp_resp/full_dataset_preflight.md` §2.
 - **Batch Size**: 8 per GPU (confirmed safe at batch 8 single-process; ViT-Small is smaller than the ViT-Base config’s 16).
 - **Workers**: 8 per rank.
 - **Expected Runtime**: 831 steps/epoch on fold 0, 1.48 s/it steady state with 8 workers on a T4 ⇒ ≈ 20.5 min/epoch, ≈ 51 h for 150 epochs **on a T4**. The target-GPU figure is unmeasured; do not state a wall-clock claim for HPC until the one-fold run is timed.
@@ -285,7 +294,7 @@ Executed 2026-11-21: **PASS** on the real caches. The command below is the execu
 ```bash
 EXP_ROOT=$WORK_SCRATCH/fourstream_smoke_exp_20261121_01
 python -u runners/run_pretrain.py \
-  -c configs/pretrain/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml \
+  -c configs/pretrain/archive/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml \
   --exp_root "$EXP_ROOT" --fold 0 --dev_smoke \
   --data_set tir_roi_resp_rgb2d_bp --raw_root "$RAW_DATA_PATH" \
   --epochs 1 --warmup_epochs 0 --num_workers 0 \
@@ -299,10 +308,10 @@ python -u runners/run_pretrain.py \
 
 Exact paths reported by the run:
 
-- Config: `configs/pretrain/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml`
+- Config: `configs/pretrain/archive/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml`
 - Output: `$WORK_SCRATCH/fourstream_smoke_exp_20261121_01/fold0/stage2/`
 - Partition: `$WORK_SCRATCH/fourstream_smoke_exp_20261121_01/fold0/partition.dev.json`
-- Result: PASS; metrics, checkpoint and peak VRAM are recorded in `code/notes/eval/baselines/tir_rgb2d_bp_resp/stage2_smoke.md`.
+- Result: PASS; metrics, checkpoint and peak VRAM are recorded in `code/notes/eval/archive/tir_rgb2d_bp_resp/stage2_smoke.md`.
 
 Matched 3-stream control (runnable after P0-B, using the existing dataset):
 
@@ -321,7 +330,7 @@ python -u runners/run_pretrain.py \
 ```
 
 - **Success Condition**: no crash; `n_batch == 350`; the four `kept_*` keys present; both modes observed if `p_virtual_sensing=0.5` over enough steps; no `NaN`/`Inf`; the dataset `stats` show a non-zero number of clips after the BP `usable` gate.
-- **Recorded Artifacts**: runner log, `partition.dev.json`, checkpoint, `selection.json` (if written), dataset `stats` (including BP drop counters), and the exact cache keys printed by `find_cache`; measured evidence in `code/notes/eval/baselines/tir_rgb2d_bp_resp/stage2_smoke.md`.
+- **Recorded Artifacts**: runner log, `partition.dev.json`, checkpoint, `selection.json` (if written), dataset `stats` (including BP drop counters), and the exact cache keys printed by `find_cache`; measured evidence in `code/notes/eval/archive/tir_rgb2d_bp_resp/stage2_smoke.md`.
 
 ---
 
@@ -329,7 +338,7 @@ python -u runners/run_pretrain.py \
 
 **P0-D cleared (2026-11-21)**: `scripts/hpc/submit_pretrain_sweep.sbatch` + `.sh` run partition + Stage 2 only. They never call `run_waveform.py`.
 
-**Execution shape on Lichtenberg (measured 2026-11-22)**: a single multi-hour GPU job does not start here — `acc_short` has `PriorityJobFactor=100` against `10` for `acc`/`acc_long`, and a 4-GPU request needs a wholly free 4-GPU node. Fold 0 therefore runs as a **chain** of 30-minute `acc_short` allocations (`scripts/hpc/submit_pretrain_chain.sh`, `--dependency=afterany`, `--save_ckpt_freq 5`), each link resuming from `checkpoints/latest_checkpoint.txt`. Measured: 66 s/epoch at 4×a100 (batch 8/GPU, global 32) ⇒ ~24 epochs per link ⇒ 7 links for 150 epochs. Rationale: `code/notes/explanation/hpc_why_long_gpu_jobs_never_start.md`; numbers: `code/notes/eval/baselines/tir_rgb2d_bp_resp/hpc_throughput.md`. Every link must pass the **same** `--epochs`, because the LR schedule is rebuilt from it.
+**Execution shape on Lichtenberg (measured 2026-11-22)**: a single multi-hour GPU job does not start here — `acc_short` has `PriorityJobFactor=100` against `10` for `acc`/`acc_long`, and a 4-GPU request needs a wholly free 4-GPU node. Fold 0 therefore runs as a **chain** of 30-minute `acc_short` allocations (`scripts/hpc/submit_pretrain_chain.sh`, `--dependency=afterany`, `--save_ckpt_freq 5`), each link resuming from `checkpoints/latest_checkpoint.txt`. Measured: 66 s/epoch at 4×a100 (batch 8/GPU, global 32) ⇒ ~24 epochs per link ⇒ 7 links for 150 epochs. Rationale: `code/notes/explanation/hpc_why_long_gpu_jobs_never_start.md`; numbers: `code/notes/eval/archive/tir_rgb2d_bp_resp/hpc_throughput.md`. Every link must pass the **same** `--epochs`, because the LR schedule is rebuilt from it.
 
 **Fold resolution**: there is no inherited Stage-2 checkpoint; every fold starts from the same random initialisation (`RNG seed 0`) and its own `<exp_root>/fold<k>/partition.json` (`split_seed=42`). The fold index only selects the partition; it must not seed the model differently.
 
@@ -338,7 +347,7 @@ The wrapper executes, per fold:
 ```bash
 cd code
 python -u runners/run_pretrain.py \
-  -c configs/pretrain/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml \
+  -c configs/pretrain/archive/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml \
   --exp_root "$EXP_ROOT" --fold "$k" \
   --data_set tir_roi_resp_rgb2d_bp \
   --raw_root "$RAW_ROOT" \
@@ -371,18 +380,18 @@ bash scripts/hpc/submit.sh scripts/hpc/submit_pretrain_sweep.sbatch
 
 ## 9. Decision, Rollback, and Reporting
 
-- **Accept**: G1–G5 pass on the local smoke (already true: `code/notes/eval/baselines/tir_rgb2d_bp_resp/stage2_smoke.md`) and on the one-fold target-hardware smoke; the four-stream dataset reports non-zero clips after the BP gate; all checkpoints are written with the expected geometry.
+- **Accept**: G1–G5 pass on the local smoke (already true: `code/notes/eval/archive/tir_rgb2d_bp_resp/stage2_smoke.md`) and on the one-fold target-hardware smoke; the four-stream dataset reports non-zero clips after the BP gate; all checkpoints are written with the expected geometry.
 - **Retain for Analysis**: G1–G5 pass but G6 (optional) is mixed; report the run as an infrastructure/representation result, not an accuracy result.
 - **Rollback**: restore `streams: tir,rgb2d,resp`, `data_set: tir_roi_resp_rgb2d`, `model: project_multimae_base`, `pretrained_encoder: videomae:k400`, `clip_stride: 2.0`, and drop the BP cache flag. Do not delete the BP artefact until no other run references it.
 - **Stop/Retire Rule**: do not submit the five-fold run until the one-fold target-hardware smoke passes. If the 8 s BP `usable` gate leaves zero clips on the corpus, retire the 8 s BP arm rather than silently shortening the clip or relaxing `bp_windows.usable`.
 - **Reproducibility Artifacts**: git commit, config delta, all four cache keys, `partition.json` digest, checkpoint digest, runner log, metric JSON, and the exact `stats` counters.
-- **Outcome Record**: measured outcomes are already landed under `code/notes/eval/baselines/tir_rgb2d_bp_resp/` (`cache_preflight.md`, `stage2_smoke.md`, `full_dataset_preflight.md`). Keep every future run there; do not edit this plan with measured results.
+- **Outcome Record**: measured outcomes are already landed under `code/notes/eval/archive/tir_rgb2d_bp_resp/` (`cache_preflight.md`, `stage2_smoke.md`, `full_dataset_preflight.md`). Keep every future run there; do not edit this plan with measured results.
 
 ---
 
 ## 10. P0 Lift Plan (task DAG)
 
-**Status (2026-11-22).** Tasks 1–16 are green, and **fold 0 finished on target hardware**: 150/150 epochs via the 7-link `acc_short` chain (4×a100), `val/loss` 3.5040 → **2.1051**, `selection.json` → epoch 149, 11 GB of checkpoints. Record: `code/notes/eval/baselines/tir_rgb2d_bp_resp/fold0_pretrain_150ep.md`. The one-fold hardware gate in §9 is therefore cleared; folds 1–4 and the optional P0-E items remain.
+**Status (2026-11-22).** Tasks 1–16 are green, and **fold 0 finished on target hardware**: 150/150 epochs via the 7-link `acc_short` chain (4×a100), `val/loss` 3.5040 → **2.1051**, `selection.json` → epoch 149, 11 GB of checkpoints. Record: `code/notes/eval/archive/tir_rgb2d_bp_resp/fold0_pretrain_150ep.md`. The one-fold hardware gate in §9 is therefore cleared; folds 1–4 and the optional P0-E items remain.
 
 This is the implementation order that removes the blockers in §0.4. The todo list mirrors these IDs. Do not start a later phase before its dependencies are green.
 
@@ -396,7 +405,7 @@ This is the implementation order that removes the blockers in §0.4. The todo li
 | 6 | Regenerate data-pipeline spec | 5 | `code/notes/spec/01_data_pipeline.md`, `code/notes/GLOSSARY.md` | `python code/scripts/project/write_specs.py` succeeds; the new data_set and four-stream contract are documented. |
 | 7 | Add random-init Stage-2 path | — | `code/runners/run_pretrain.py`, `code/models/pretrained.py` | `--pretrained_encoder none` calls `resolve_encoder_weights(..., require=False)`, skips the loader on an empty path, logs `[stage1] random init`, and leaves the model’s `trunc_normal_` init intact. |
 | 8 | Test ViT-Small random init | 7 | new `code/tests/test_pretrain_random_init.py` or `test_pretrained_specs.py` | `project_multimae_small` builds with `none`; no checkpoint is resolved; an invalid non-empty spec still fails. |
-| 9 | Create four-stream pretrain YAML | 5, 7 | `code/configs/pretrain/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml` | YAML loads with no unknown keys; contains the exact §2 values, including `min_signal_spread: 0.0`, `rail_touch_v: 0.0`, `pretrained_encoder: none`. |
+| 9 | Create four-stream pretrain YAML | 5, 7 | `code/configs/pretrain/archive/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml` | YAML loads with no unknown keys; contains the exact §2 values, including `min_signal_spread: 0.0`, `rail_touch_v: 0.0`, `pretrained_encoder: none`. |
 | 10 | Add four-stream config test | 9 | `code/tests/test_config_loading.py` | The shipped-config test covers the new YAML and rejects `masking` / Dirichlet / `mask_ratio_*` residue. |
 | 11 | Add pretrain-only HPC wrapper | 3, 9 | new `code/scripts/hpc/submit_pretrain_sweep.sbatch` + `.sh` | Wrapper runs partition + `run_pretrain.py` only; no `run_waveform.py` call. |
 | 12 | Verify no Stage 3 launch | 11 | HPC wrapper + logs | `grep -n run_waveform` is empty; a one-fold dry run logs only `stage2/`. |

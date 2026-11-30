@@ -22,8 +22,8 @@
 # leaves ~4 checkpoints per link.
 #
 # Usage (from code/):
-#   EXP_ROOT=$WORK_SCRATCH/fourstream_v1 FOLDS=0 \
-#   ROI_CACHE=... RGB2D_CACHE=... RESP_CACHE=... BP_ARTEFACT=... \
+#   EXP_ROOT=$WORK_SCRATCH/adr008_2stream_v1 FOLDS=0 \
+#   ROI_CACHE=... RESP_CACHE=... \
 #       bash scripts/hpc/submit_pretrain_chain.sh
 #
 # Knobs: LINKS (7) | TIME (00:30:00) | PARTITION (acc_short) | GPU_TYPE (a100)
@@ -32,7 +32,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-: "${EXP_ROOT:?set EXP_ROOT (e.g. EXP_ROOT=\$WORK_SCRATCH/fourstream_v1)}"
+: "${EXP_ROOT:?set EXP_ROOT (e.g. EXP_ROOT=\$WORK_SCRATCH/adr008_2stream_v1)}"
 : "${FOLDS:?set FOLDS (e.g. FOLDS=0); the chain resumes one exp_root, so one fold}"
 
 LINKS="${LINKS:-7}"

@@ -1,3 +1,10 @@
+# ARCHIVED / OUT OF SCOPE (2026-11-30): four-stream Stage-2 pre-training is no
+# longer in scope for this study. Preserved read-only for provenance of the
+# Fold-0 run (EXP-20261121-01); do not launch new training from this file.
+#   Archived plan : code/notes/plan/experiments/archive/exp_20261121_fourstream_vits_random.md
+#   Archived evals: code/notes/eval/archive/tir_rgb2d_bp_resp/
+#   Active track  : code/configs/pretrain/stage2_budget_tir_resp_2stream_anatomy_adr008.yaml
+#
 # Stage 2 -- FOUR-STREAM arm: TIR-ROI + 2D-texture ROI + BP + RESP.
 #
 #   streams: tir, rgb2d, bp, resp
@@ -19,14 +26,14 @@
 #
 # Run from code/ (always with `-u`):
 #   python -u runners/run_pretrain.py \
-#       -c configs/pretrain/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml \
+#       -c configs/pretrain/archive/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml \
 #       --exp_root <exp_root> --fold 0 \
 #       --roi_cache <ROI_CACHE> --rgb2d_cache <RGB2D_CACHE> \
 #       --resp_cache <RESP_CACHE> --bp_artefact <BP_CACHE>
 #
 # Smoke first:
 #   python -u runners/run_pretrain.py \
-#       -c configs/pretrain/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml \
+#       -c configs/pretrain/archive/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml \
 #       --exp_root /tmp/fourstream_probe --fold 0 --dev_smoke \
 #       --epochs 1 --warmup_epochs 0 --num_workers 0 \
 #       --max_entries 8 --batch_size 1 \

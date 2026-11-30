@@ -380,7 +380,7 @@ epoch and never finished inside an hour.
 
 The eight-fold protocol, the fold orchestration and the headline comparison belong to
 `code/notes/plan/experiments/`. The comparison arm is the retired four-stream run described in
-`code/notes/plan/experiments/exp_20261121_fourstream_vits_random.md`; measured numbers land in
+`code/notes/plan/experiments/archive/exp_20261121_fourstream_vits_random.md`; measured numbers land in
 `code/notes/eval/`. Metric definitions are fixed by
 `code/notes/design/Evaluation_RespWaveform_protocol.md`.
 

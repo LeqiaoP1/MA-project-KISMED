@@ -24,8 +24,8 @@
 # Wrapper for scripts/hpc/submit_pretrain_sweep.sh. STAGE 2 ONLY: it never runs
 # run_waveform.py. Five folds run SEQUENTIALLY inside this ONE allocation.
 #
-#   EXP_ROOT=$WORK_SCRATCH/fourstream_v1 \
-#   ROI_CACHE=... RGB2D_CACHE=... RESP_CACHE=... BP_ARTEFACT=... \
+#   EXP_ROOT=$WORK_SCRATCH/adr008_2stream_v1 \
+#   ROI_CACHE=... RESP_CACHE=... \
 #       bash scripts/hpc/submit.sh scripts/hpc/submit_pretrain_sweep.sbatch
 #
 # There is deliberately NO --array: parallel folds would share MASTER_PORT and
@@ -50,7 +50,7 @@ if [ -f scripts/env_hpc.sh ]; then
   activate_project_env
 fi
 
-: "${EXP_ROOT:?set EXP_ROOT (e.g. EXP_ROOT=\$WORK_SCRATCH/fourstream_v1)}"
+: "${EXP_ROOT:?set EXP_ROOT (e.g. EXP_ROOT=\$WORK_SCRATCH/adr008_2stream_v1)}"
 
 echo "[sbatch] job ${SLURM_JOB_ID:-local} on $(hostname)"
 echo "[sbatch] python: $(command -v "${PY:-python}")"

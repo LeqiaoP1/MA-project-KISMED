@@ -1,7 +1,7 @@
 # Four-stream Stage-2 smoke — 2026-11-21
 
 - **Commit**: `b193414`
-- **Config**: `configs/pretrain/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml`
+- **Config**: `configs/pretrain/archive/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml`
 - **Hardware**: 1× Tesla T4, 15,360 MiB (local validation only; not the target A100/H100/RTX6000)
 - **PyTorch**: `2.14.0+cu130`
 - **Verdict**: **PASS** (plumbing + budget + finiteness)
@@ -11,7 +11,7 @@
 ```bash
 EXP_ROOT=$WORK_SCRATCH/fourstream_smoke_exp_20261121_01
 python -u runners/run_pretrain.py \
-  -c configs/pretrain/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml \
+  -c configs/pretrain/archive/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml \
   --exp_root "$EXP_ROOT" --fold 0 --dev_smoke \
   --data_set tir_roi_resp_rgb2d_bp --raw_root "$RAW_DATA_PATH" \
   --epochs 1 --warmup_epochs 0 --num_workers 0 \

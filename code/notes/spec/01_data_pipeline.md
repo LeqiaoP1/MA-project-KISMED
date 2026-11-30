@@ -122,9 +122,9 @@ A THIRD cached stream so Stage 2 can run `tir` + `rgb2d` + `resp` on ONE clip wi
 
 **Frame source**: extracted `2D+3D/<S>/<T>/*.jpg` when present, else the members of `2D+3D/<S>.zip` decoded in memory via `cv2.imdecode` — `2D+3D` is **never extracted to disk**, so the cache is the only on-disk form of this stream.
 
-### 3.6 Four-stream Stage-2 (`tir` + `rgb2d` + `bp` + `resp`) — 2026-11-21
+### 3.6 Four-stream Stage-2 (`tir` + `rgb2d` + `bp` + `resp`) — 2026-11-21 *(Archived / Out of Scope 2026-11-30)*
 
-Adds the 1000 Hz BP waveform to the tri-modal window. Contract: `data/fourstream_dataset.py`; cache contract `data/bp_artefact.py` + `data/bp_windows.py`; preflight `notes/eval/baselines/tir_rgb2d_bp_resp/cache_preflight.md`.
+Adds the 1000 Hz BP waveform to the tri-modal window. Contract: `data/fourstream_dataset.py`; cache contract `data/bp_artefact.py` + `data/bp_windows.py`; archived preflight `notes/eval/archive/tir_rgb2d_bp_resp/cache_preflight.md`; archived plan `notes/plan/experiments/archive/exp_20261121_fourstream_vits_random.md`.
 
 | Piece | Name |
 |---|---|
@@ -132,7 +132,7 @@ Adds the 1000 Hz BP waveform to the tri-modal window. Contract: `data/fourstream
 | `data_set` | `tir_roi_resp_rgb2d_bp` — **Stage-2 only** (`build_dataset` refuses it) |
 | Streams | `streams: tir,rgb2d,bp,resp`; two visuals + two physiologies |
 | Builder | `build_tir_roi_rgb2d_bp_pretrain_dataset(args)` |
-| Config | `configs/pretrain/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml` |
+| Config | `configs/pretrain/archive/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml` *(archived)* |
 
 **Window**: the parent's `t_start`/`frame_start` is used unchanged. The BP window is `s = round(t_start*1000)`, `n = round(kept_seconds*1000) = seq_len`; a clip survives only when `bp_windows.usable(mask, s, n)` is true (the whole 8 s lies in one valid segment). The surviving `bp` window is z-scored per clip with the same `_normalize` used by `resp` (`ddof=0`). Output: `tir [B,3,T,96,96]`, `rgb2d [B,3,T,96,96]`, `resp [B,1,8000]`, `bp [B,1,8000]`.
 
