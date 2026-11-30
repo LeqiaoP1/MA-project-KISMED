@@ -30,7 +30,6 @@ Rules of thumb:
 |---|---|
 | [`experiments/kfold_run_checklist.md`](experiments/kfold_run_checklist.md) | retired five-fold runbook for the 96 px / 100 Hz fixed-arm lineage (historical; superseded by `exp_20261127..29`) |
 | [`experiments/local_downstream_plan.md`](experiments/local_downstream_plan.md) | local 64 px Stage-3 setup record (BP and RESP branches) |
-| [`experiments/exp_20261121_fourstream_vits_random.md`](experiments/exp_20261121_fourstream_vits_random.md) | four-stream ViT-Small random-init Stage-2 baseline run protocol |
 | [`experiments/exp_20261124_adr006_tir_primary_rgb2d_ablation.md`](experiments/exp_20261124_adr006_tir_primary_rgb2d_ablation.md) | ADR-006 TIR-primary vs. RGB2D ablation run protocol |
 | [`experiments/exp_20261127_adr017_tir_resp_masked_span.md`](experiments/exp_20261127_adr017_tir_resp_masked_span.md) | ADR-017 two-stream `tir,resp` Stage-2 pre-training run protocol (`masked_span`) |
 | [`experiments/exp_20261128_adr007_tir_resp_pure_mse.md`](experiments/exp_20261128_adr007_tir_resp_pure_mse.md) | ADR-007 matched two-stream `tir,resp` Stage-2 pure-MSE Fold-0 comparator run protocol |
@@ -39,7 +38,7 @@ Rules of thumb:
 | [`experiments/exp_20261129_adr008_infonce_ablation.md`](experiments/exp_20261129_adr008_infonce_ablation.md) | ADR-008 Fold-0 Stage-2 symmetric InfoNCE alignment ablation (`λ_align = 0.0` vs. `0.5`) |
 | [`experiments/exp_template.md`](experiments/exp_template.md) | standard template for new experiment run protocols (`EXP-YYYYMMDD-SEQ`) |
 
-*(Archived experiment plans are preserved read-only in [`experiments/archive/`](experiments/archive/): [`experiments/archive/TirROI_Resp_plan.md`](experiments/archive/TirROI_Resp_plan.md), superseded by `ADR-007`/`ADR-008`/`ADR-009`/`ADR-017` — see the banner in `experiments/archive/TirROI_Resp_plan.md`; and [`experiments/archive/RGB_BP_plan.md`](experiments/archive/RGB_BP_plan.md), deferred pre-ADR legacy plan — see the banner in `experiments/archive/RGB_BP_plan.md`.)*
+*(Archived experiment plans are preserved read-only in [`experiments/archive/`](experiments/archive/): [`experiments/archive/TirROI_Resp_plan.md`](experiments/archive/TirROI_Resp_plan.md), superseded by `ADR-007`/`ADR-008`/`ADR-009`/`ADR-017` — see the banner in `experiments/archive/TirROI_Resp_plan.md`; [`experiments/archive/RGB_BP_plan.md`](experiments/archive/RGB_BP_plan.md), deferred pre-ADR legacy plan — see the banner in `experiments/archive/RGB_BP_plan.md`; and [`experiments/archive/exp_20261121_fourstream_vits_random.md`](experiments/archive/exp_20261121_fourstream_vits_random.md), four-stream ViT-Small Stage-2 protocol retired as out of scope — see the banner in `experiments/archive/exp_20261121_fourstream_vits_random.md`.)*
 
 ## Features (implementation plans — 1-to-1 with `design/ADR-*`)
 

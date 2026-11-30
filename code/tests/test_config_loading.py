@@ -233,10 +233,11 @@ def test_the_budget_arm_carries_the_adr_geometry(monkeypatch):
 
 
 def test_the_fourstream_arm_carries_the_requested_geometry(monkeypatch):
-    """The four-stream arm is the ADR-002 geometry plus the requested 4 s hop."""
+    """The archived four-stream arm carries the ADR-002 geometry plus 4 s hop."""
+    # Path intentionally archived (2026-11-30); retained for regression coverage.
     a = _args_for(os.path.join(
         CODE_DIR,
-        'configs/pretrain/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml'),
+        'configs/pretrain/archive/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml'),
         monkeypatch)
     assert a.data_set == 'tir_roi_resp_rgb2d_bp'
     assert a.model == 'project_multimae_small'

@@ -5,7 +5,7 @@
 - **Verdict**: **PASS**
 
 This record covers the four artefacts required by
-`configs/pretrain/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml`:
+`configs/pretrain/archive/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml`:
 TIR-ROI, 2D-texture ROI (`px112`), 1000 Hz RESP, and 1000 Hz BP.
 
 ## 1. Cache roots and keys

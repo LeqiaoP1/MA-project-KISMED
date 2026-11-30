@@ -97,8 +97,9 @@ def test_disabled_logger_is_a_noop():
 
 def test_fourstream_config_enables_wandb_and_the_runner_wires_it():
     import yaml
+    # Path intentionally archived (2026-11-30); retained for regression coverage.
     cfg_path = os.path.join(
-        CODE_DIR, 'configs', 'pretrain',
+        CODE_DIR, 'configs', 'pretrain', 'archive',
         'stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml')
     with open(cfg_path) as fh:
         cfg = yaml.safe_load(fh)

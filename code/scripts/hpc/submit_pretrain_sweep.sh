@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pretrain-only ADR-001 sweep: Stage 2 for the four-stream (or any) arm.
+# Pretrain-only Stage-2 five-fold sweep (ADR-001 splits; defaults to the active 2-stream ADR-008 arm).
 #
 # Per fold it runs exactly two steps, in order:
 #   1. runners/run_partition.py  -> <EXP_ROOT>/fold<k>/partition.json
@@ -9,12 +9,12 @@
 # for the combined Stage-2 / Stage-3 protocol.
 #
 # Usage (from code/):
-#   EXP_ROOT=$WORK_SCRATCH/fourstream_v1 \
-#   ROI_CACHE=... RGB2D_CACHE=... RESP_CACHE=... BP_ARTEFACT=... \
+#   EXP_ROOT=$WORK_SCRATCH/adr008_2stream_v1 \
+#   ROI_CACHE=... RESP_CACHE=... \
 #       bash scripts/hpc/submit_pretrain_sweep.sh
 #
 # Submission (from code/):
-#   EXP_ROOT=... ROI_CACHE=... RGB2D_CACHE=... RESP_CACHE=... BP_ARTEFACT=... \
+#   EXP_ROOT=... ROI_CACHE=... RESP_CACHE=... \
 #       bash scripts/hpc/submit.sh scripts/hpc/submit_pretrain_sweep.sbatch
 #
 # A hardware probe uses EPOCHS=1 AND its own EXP_ROOT: the LR schedule is
@@ -28,7 +28,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-: "${EXP_ROOT:?set EXP_ROOT (e.g. EXP_ROOT=\$WORK_SCRATCH/fourstream_v1)}"
+: "${EXP_ROOT:?set EXP_ROOT (e.g. EXP_ROOT=\$WORK_SCRATCH/adr008_2stream_v1)}"
 
 FOLDS="${FOLDS:-0 1 2 3 4}"
 PY="${PY:-python}"
@@ -39,8 +39,8 @@ PY="${PY:-python}"
 NTASKS="${SLURM_NTASKS:-1}"
 SRUN="${SRUN:-srun}"
 RAW_ROOT="${RAW_ROOT:-${RAW_DATA_PATH:-}}"
-CFG2="${CFG2:-configs/pretrain/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml}"
-DATA_SET2="${DATA_SET2:-tir_roi_resp_rgb2d_bp}"
+CFG2="${CFG2:-configs/pretrain/stage2_budget_tir_resp_2stream_anatomy_adr008.yaml}"
+DATA_SET2="${DATA_SET2:-tir_roi}"
 SPLIT_SEED="${SPLIT_SEED:-42}"
 SPLIT_STRATIFY="${SPLIT_STRATIFY:-sex}"
 
@@ -70,7 +70,9 @@ if [ -n "${SLURM_JOB_NODELIST:-}" ] && command -v scontrol >/dev/null 2>&1; then
   export MASTER_ADDR="${MASTER_ADDR:-$(scontrol show hostname "$SLURM_JOB_NODELIST" | sed -n '1p')}"
 fi
 
-# The four-stream arm needs all four artefacts. Other arms can omit them.
+# Legacy/archived four-stream override guard (retained for compatibility when
+# DATA_SET2=tir_roi_resp_rgb2d_bp is passed explicitly). Active 2-stream arms
+# only require ROI_CACHE and RESP_CACHE.
 if [ "$DATA_SET2" = "tir_roi_resp_rgb2d_bp" ]; then
   : "${ROI_CACHE:?set ROI_CACHE (TIR-ROI cache OUT_ROOT)}"
   : "${RGB2D_CACHE:?set RGB2D_CACHE (2D-texture cache OUT_ROOT)}"

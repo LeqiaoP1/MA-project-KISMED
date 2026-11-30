@@ -53,6 +53,7 @@ RETIRED_FILENAMES = (
 ARCHIVED_EXPERIMENT_PLAN_PATTERNS = (
     re.compile(r'experiments/(?!archive/)TirROI_Resp_plan\.md'),
     re.compile(r'experiments/(?!archive/)RGB_BP_plan\.md'),
+    re.compile(r'experiments/(?!archive/)exp_20261121_fourstream_vits_random\.md'),
 )
 
 UNARCHIVED_MOVED_PATTERNS = (
@@ -63,6 +64,8 @@ UNARCHIVED_MOVED_PATTERNS = (
     re.compile(r'features/(?!archive/)ADR-005-asymmetric-multimodal-masking-3streams-plan\.md'),
     *ARCHIVED_EXPERIMENT_PLAN_PATTERNS,
     re.compile(r'(?<!output/)eval/(?!archive/)tir_resp/'),
+    re.compile(r'eval/baselines/tir_rgb2d_bp_resp/'),
+    re.compile(r'configs/pretrain/(?!archive/)stage2_fourstream_tir_rgb2d_bp_resp_small_random\.yaml'),
 )
 
 

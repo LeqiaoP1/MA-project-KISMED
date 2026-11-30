@@ -29,7 +29,7 @@ The downstream scientific headline metric, its respiratory passband ($0.10\text{
 Empirical measurements and theoretical hypotheses are kept strictly separate below.
 
 **Measured predecessor context (evidence):**
-1. **Four-stream Stage-2 pure-MSE collapse (`code/notes/eval/baselines/tir_rgb2d_bp_resp/resp_recon_arms_ab.md`):** On Fold 0 (3 held-out test subjects, 199 clips), frozen zero-shot Mode-1 reconstruction ($K_{\text{resp}} = 0$) scored `r_masked` mean **`+0.0062`** (TIR-max, `mse = 1.0254 z²`) and **`+0.0140`** (RGB2D-max, `mse = 1.0218 z²`), with symmetric per-clip correlation tails — the signature of flat conditional-mean collapse ($\hat{y} \approx 0$).
+1. **Four-stream Stage-2 pure-MSE collapse (`code/notes/eval/archive/tir_rgb2d_bp_resp/resp_recon_arms_ab.md`):** On Fold 0 (3 held-out test subjects, 199 clips), frozen zero-shot Mode-1 reconstruction ($K_{\text{resp}} = 0$) scored `r_masked` mean **`+0.0062`** (TIR-max, `mse = 1.0254 z²`) and **`+0.0140`** (RGB2D-max, `mse = 1.0218 z²`), with symmetric per-clip correlation tails — the signature of flat conditional-mean collapse ($\hat{y} \approx 0$).
 2. **Three-stream Stage-2 pure-MSE inpainting-vs-virtual-sensing gap (`code/notes/eval/baselines/tir_rgb2d_resp/README.md`):** On Fold 0 (epoch 149, ViT-Base with pretrained video-MAE initialization), the exact same encoder-decoder achieved **`r_masked = +0.996`** and **`MSE = 0.009 z²`** in Mode 2 when $50\%$ of `resp` tokens were visible (125 of 250 tokens, 210 clips), yet dropped in Mode 1 (1,594 clips / 27 test subjects) to **`r_masked = +0.109`** (subject median **`+0.113 [+0.078, +0.136]`**) with **`MSE = 1.041 z²`** under TIR-max (and `+0.080`, subject median `+0.092 [+0.071, +0.108]`, `MSE = 1.059 z²` under RGB2D-max). An `MSE ≈ 1.04 z²` on unit-variance z-scored targets confirms heavy amplitude shrinkage toward zero.
 3. **Stage-3 composite-loss feasibility (`code/notes/eval/archive/tir_resp/resp_5fold_cv_96respgrid.md`, historical off-protocol ADR-001 record):** Supervised TIR-only Stage-3 fine-tuning trained with a composite time-correlation-spectral objective achieved a pooled 5-fold subject-level band-limited Pearson median of **`+0.542 [+0.493, +0.576]`** against a **`+0.537`** single-tone template baseline (rate MAE `3.75 bpm [2.81, 4.34]`), proving that strong respiratory information exists in the 96 px TIR ROI.
 4. **ADR-007 pure-MSE baseline status:** No archived Fold-0 evaluation artifact exists yet under `code/notes/eval/` for the pure-MSE ADR-007 two-stream arm; that matched pure-MSE ADR-007 run serves as the primary direct comparator for ADR-008.
@@ -354,7 +354,7 @@ Per `code/notes/design/ADR-009-resp-waveform-evaluation-protocol.md` §1, Stage-
 | :--- | :--- | :--- | :--- | :--- |
 | **Variance Retention** | Mode 1 ($K_{\text{resp}} = 0$), per-clip $\text{Var}(\hat{y}) = \frac{1}{L}\sum_{t=1}^{L}(\hat{y}_t - \bar{\hat{y}})^2$, median across held-out subjects | Predecessor pure-MSE `MSE ≈ 1.02–1.04 z²` (heavy shrinkage); matched pure-MSE ADR-007 Fold 0 | $\text{Var}(\hat{y}) < 0.10$ (conditional mean collapse) | $\text{Var}(\hat{y}) \ge 0.60$ |
 | **Spectral Peak Error** | Mode 1 ($K_{\text{resp}} = 0$), $|\arg\max_{\omega \in \Omega_{\text{resp}}} P_{\hat{y}}(\omega) - \arg\max_{\omega \in \Omega_{\text{resp}}} P_y(\omega)|$, subject median | Matched pure-MSE ADR-007 Fold 0 | $> 3.0\text{ bpm}$ ($> 0.05\text{ Hz}$) | $\le 1.5\text{ bpm}$ ($\le 0.025\text{ Hz}$) |
-| **Zero-Shot Correlation** | Mode 1 ($K_{\text{resp}} = 0$), masked Pearson $r$, subject median across Fold-0 test subjects | Four-stream `+0.0062` (`code/notes/eval/baselines/tir_rgb2d_bp_resp/resp_recon_arms_ab.md`); three-stream `+0.113 [+0.078, +0.136]` (`code/notes/eval/baselines/tir_rgb2d_resp/README.md`); matched ADR-007 Fold 0 | $r < +0.10$ (noise floor) | $r \ge +0.35$ |
+| **Zero-Shot Correlation** | Mode 1 ($K_{\text{resp}} = 0$), masked Pearson $r$, subject median across Fold-0 test subjects | Four-stream `+0.0062` (`code/notes/eval/archive/tir_rgb2d_bp_resp/resp_recon_arms_ab.md`); three-stream `+0.113 [+0.078, +0.136]` (`code/notes/eval/baselines/tir_rgb2d_resp/README.md`); matched ADR-007 Fold 0 | $r < +0.10$ (noise floor) | $r \ge +0.35$ |
 | **Gradient Balance** | Stage-2 Phase-II periodic logs (`grad_balance_freq = 50`), median $\|\nabla_{z_{\text{tir}}}(\lambda_{\text{resp}}\mathcal{L}_{\text{resp}})\|_2 / \|\nabla_{z_{\text{tir}}}\mathcal{L}_{\text{tir}}\|_2$ | Matched pure-MSE ADR-007 Fold 0 ($\lambda_{\text{resp}} = 0.5$) | $< 10^{-3}$ (gradient dilution) | $\in [0.05,\; 0.50]$ |
 
 ### 3.3 Criterion 3 — Stage-3 downstream scientific Go/No-Go gate (normative protocol)
@@ -396,10 +396,12 @@ All scientific adoption claims follow `code/notes/design/ADR-009-resp-waveform-e
 
 - **Run / Job IDs**: `N/A` — proposed decision; not yet executed.
 - **Evidence Artifacts**:
-  - `code/notes/eval/baselines/tir_rgb2d_bp_resp/resp_recon_arms_ab.md` (measured Fold-0 four-stream Mode-1 collapse: `r_masked = +0.0062`, `mse = 1.0254 z²`).
+  - `code/notes/eval/archive/tir_rgb2d_bp_resp/resp_recon_arms_ab.md` (measured Fold-0 four-stream Mode-1 collapse: `r_masked = +0.0062`, `mse = 1.0254 z²`).
   - `code/notes/eval/baselines/tir_rgb2d_resp/README.md` (measured Fold-0 three-stream Mode-2 `+0.996` / `MSE = 0.009` vs. Mode-1 `+0.113 [+0.078, +0.136]` / `MSE = 1.041`).
   - `code/notes/eval/archive/tir_resp/resp_5fold_cv_96respgrid.md` (historical off-protocol 5-fold Stage-3 TIR-ROI reference `+0.542 [+0.493, +0.576]` vs. template `+0.537`).
   - `[TODO: link Fold-0 ADR-007 vs. ADR-008 pretext diagnostics and 5-fold Stage-3 evaluation artefacts once executed]`.
+- **Explanation / Derived Analysis**:
+  - `code/notes/explanation/adr008_signal_weight_and_gradient_balance.md` (post-hoc Fold-0 gradient-balance and `signal_weight` synthesis comparing ADR-007 pure MSE, ADR-008 without InfoNCE, and full ADR-008).
 - **Tests / Smoke Checks**:
   - Deterministic conformance suite covering all seven Criterion-1 invariants (§3.1).
   - Single-device capped smoke run (§3.4).

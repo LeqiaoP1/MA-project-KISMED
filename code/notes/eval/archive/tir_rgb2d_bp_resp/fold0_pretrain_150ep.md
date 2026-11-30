@@ -1,7 +1,7 @@
 # Fold-0 four-stream Stage-2 pre-training — 150 epochs complete (2026-11-22)
 
-- **Experiment**: `EXP-20261121-01` (`notes/plan/experiments/exp_20261121_fourstream_vits_random.md`)
-- **Config**: `configs/pretrain/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml`
+- **Experiment**: `EXP-20261121-01` (`notes/plan/experiments/archive/exp_20261121_fourstream_vits_random.md`)
+- **Config**: `configs/pretrain/archive/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml`
 - **EXP_ROOT**: `/work/scratch/ne95ocyg/fourstream_v1` (fold 0 only)
 - **Verdict**: **completed as designed** — 150/150 epochs, budget invariants held, no NaN,
   `val/loss` 3.5040 → 2.1051.

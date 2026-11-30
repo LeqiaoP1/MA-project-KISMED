@@ -1,6 +1,6 @@
 # Four-stream full-dataset preflight — 2026-11-21
 
-- **Config**: `configs/pretrain/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml`
+- **Config**: `configs/pretrain/archive/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml`
 - **Caches**: TIR-ROI, RGB2D `px112`, RESP 1000 Hz, BP 1000 Hz (see
   `cache_preflight.md`)
 - **Scope**: measure the real per-fold clip counts and the batch-8 step on the

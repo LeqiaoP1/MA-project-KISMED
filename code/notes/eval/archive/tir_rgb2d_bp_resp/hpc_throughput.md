@@ -1,6 +1,6 @@
 # Four-stream Stage-2 throughput on Lichtenberg — 2026-11-22
 
-- **Config**: `configs/pretrain/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml`
+- **Config**: `configs/pretrain/archive/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml`
 - **Purpose**: decide the execution width and shape for fold 0 on the HPC cluster,
   and record the numbers the chain arithmetic rests on.
 - **Mechanism** (why a chain rather than one long job):
