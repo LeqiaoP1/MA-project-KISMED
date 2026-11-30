@@ -45,9 +45,10 @@ flowchart LR
   orchestrated through a unified YAML + CLI interface.
 - **Flexible modality contract** — select visual streams (`rgb`, `tir`, `rgb2d`)
   and 1-D physiological signals (`bp`, `resp`) via `--streams`; ablations are a
-  YAML change. `rgb2d` is the 2D-texture face-ROI stream that shares the `tir`
-  patch grid, making `tir,rgb2d,resp` (and `tir,rgb2d,bp,resp`) the supported
-  visible+TIR fusion configurations.
+  YAML change. The active research track is two-stream `tir,resp` (`ADR-007` /
+  `ADR-008` / `ADR-017`); `rgb2d` is the 2D-texture face-ROI stream sharing the
+  `tir` patch grid for the deferred Phase-2 multi-camera fusion arm
+  (`tir,rgb2d,resp`, `ADR-006`).
 - **Constant-budget & anatomy-aware masking (`ADR-007` / `ADR-006` / `ADR-017`)** — one
   masking policy fixes the encoder input length at `n_budget` tokens (`200` on
   the active two-stream `tir,resp` arm; `350` on multi-visual fusion arms) on
@@ -234,22 +235,24 @@ Key Stage-2 configurations under [`code/configs/pretrain/`](code/configs/pretrai
 - `stage2_budget_3stream_curriculum.yaml` — three-stream (`tir,rgb2d,resp`,
   350-token budget) baseline with a two-phase virtual-sensing curriculum.
 - `stage2_budget_3regime_single_modality.yaml` — ADR-006 Phase-2 fusion arm
-  adding single-carrier virtual sensing (`tir`-only or `rgb2d`-only steps).
-- `stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml` — four-stream
-  (`tir,rgb2d,bp,resp`) comparator on a randomly initialized ViT-Small.
+  adding single-carrier virtual sensing (`tir`-only or `rgb2d`-only steps;
+  currently deferred).
 - `stage2_local_pretrained_ssv2.yaml` — SSV2 twin for K400-vs-SSV2 comparison.
 - `stage2_multimodal.yaml` and `stage2_{local,hpc}_tir_roi_resp.yaml` —
-  canonical multi-stream and TIR-ROI templates.
+  canonical multi-stream and legacy TIR-ROI templates.
+- [`archive/`](code/configs/pretrain/archive/README.md) — retired / out-of-scope
+  configs preserved read-only for provenance.
 
 Pre-training does not require downloaded weights: set
 `pretrained_encoder: none` (or `--pretrained_encoder none|random|scratch|c0`) to
-train from `trunc_normal_` random initialization. This is required for
-`project_multimae_small`, since the built-in Stage-1 table only provides
-VideoMAE ViT-Base checkpoints:
+train from `trunc_normal_` random initialization (also required when selecting
+`--model project_multimae_small`, since the built-in Stage-1 table only provides
+VideoMAE ViT-Base checkpoints):
 
 ```bash
 python runners/run_pretrain.py \
-  -c configs/pretrain/stage2_fourstream_tir_rgb2d_bp_resp_small_random.yaml
+  -c configs/pretrain/stage2_budget_tir_resp_2stream_anatomy_adr008.yaml \
+  --pretrained_encoder none
 ```
 
 An unknown `--pretrained_encoder` spec fails loudly instead of silently falling
@@ -343,8 +346,10 @@ EXP_ROOT=$WORK_SCRATCH/pretrain_v1 FOLDS=0 \
   `CFG3`, `RAW_ROOT`, `SPLIT_SEED`, `SPLIT_STRATIFY`).
 - [`submit_pretrain_sweep.sh`](code/scripts/hpc/submit_pretrain_sweep.sh) and
   [`submit_pretrain_chain.sh`](code/scripts/hpc/submit_pretrain_chain.sh) run
-  Stage-2-only sweeps and chained `--dependency=afterany` 30-minute allocations
-  that resume automatically from periodic checkpoints. See
+  Stage-2-only sweeps (defaulting to the active two-stream ADR-008 arm:
+  `stage2_budget_tir_resp_2stream_anatomy_adr008.yaml`, `DATA_SET2=tir_roi`) and
+  chained `--dependency=afterany` 30-minute allocations that resume
+  automatically from periodic checkpoints. See
   [`adr005_pretrain_fold.sbatch`](code/scripts/hpc/adr005_pretrain_fold.sbatch)
   for a single-fold 4-GPU template, and
   [`submit_adr007_probes.sbatch`](code/scripts/hpc/submit_adr007_probes.sbatch) /
@@ -388,12 +393,11 @@ budget-exempt remote-sensing probe with all 36/36 TIR tubes (900 tokens)
 visible and RESP hidden.*
 
 Zero-shot hidden-respiration (`K_resp = 0`) progression on fold-0 held-out
-`test` (1,742 matched clips for all two-stream arms; 1,594 clips for
-multi-stream predecessors):
+`test` (1,742 matched clips for all two-stream arms; 1,594 clips for the
+three-stream predecessor):
 
 | Stage-2 arm (fold 0, 150 ep) | Probe (`tir` / `resp` tokens) | Subject-median `r_masked` [95 % CI] | `Var(ŷ)` (subj. med.) | Mean MSE (`z²`) | Peak err (subj. med.) | Record |
 | --- | --- | --- | ---: | ---: | ---: | --- |
-| Four-stream pure MSE (`tir,rgb2d,bp,resp`, ViT-S) | Mode 1, TIR-max | `+0.0062` | ≈ 0 | `1.025` | — | [`tir_rgb2d_bp_resp`](code/notes/eval/baselines/tir_rgb2d_bp_resp/resp_recon_arms_ab.md) |
 | Three-stream pure MSE (`tir,rgb2d,resp`, ViT-B) | Mode 1, TIR-max | `+0.113` `[+0.078, +0.136]` | ≈ 0 | `1.041` | — | [`tir_rgb2d_resp`](code/notes/eval/baselines/tir_rgb2d_resp/README.md) |
 | Matched 2-stream ADR-007 pure MSE (`P0`, `λ_resp=0.5, λ_align=0`) | Mode 1 (`200 / 0`) | `+0.227` `[+0.166, +0.298]` | `0.616` | `1.215` | `5.84 bpm` | [`adr007_pure_mse_fold0.md`](code/notes/eval/baselines/tir_resp/adr007_pure_mse_fold0.md) |
 | Matched 2-stream ADR-007 pure MSE (`P0`, `λ_resp=0.5, λ_align=0`) | Remote sensing (`900 / 0`) | `+0.289` `[+0.200, +0.404]` | `0.403` | `1.044` | `5.49 bpm` | [`adr007_pure_mse_fold0.md`](code/notes/eval/baselines/tir_resp/adr007_pure_mse_fold0.md) |
@@ -405,7 +409,7 @@ multi-stream predecessors):
 | 2-stream ADR-008 — rolled-TIR control | Remote sensing (`900 / 0`, 16-frame roll) | `+0.082` `[+0.038, +0.153]` | `0.628` | `1.441` | `5.49 bpm` | [`multimae_style_panel.md`](code/notes/eval/baselines/tir_resp/multimae_style_panel.md) |
 
 - **Two-stage collapse resolution (`ADR-007` vs. `ADR-008`):** Moving from
-  3-/4-stream to 2-stream anatomy-aware masking (`ADR-007`, `P0`) already
+  three-stream to two-stream anatomy-aware masking (`ADR-007`, `P0`) already
   prevents literal flat-zero variance collapse (`Var ≈ 0` → `0.40–0.62`), yet
   pure MSE still fails the constant-zero MSE floor on 22/27 subjects (`mean MSE
   = 1.215 > 1.000` in `TIR-200`) and damps `TIR-900` amplitude (`0.403`).
@@ -433,6 +437,14 @@ multi-stream predecessors):
   tokens (`--exempt_budget`) lifts `A0` subject-median `r` to `+0.382` (paired
   `Δ = +0.055 ± 0.007`, `t = +8.40`), while rolling TIR by 16 frames (2.56 s)
   collapses `r` to `+0.082`, confirming aligned thermal content drives the gain.
+- **Gradient balance & `signal_weight` trade-off:** Measuring gradient norms at
+  shared thermal latents `z_tir` (`--grad_balance_freq 50`) shows `CompositeRespLoss`
+  naturally outscales `L_tir` by `~13×` in Phase II even at `λ_resp = 1.0`,
+  reaching `66.5×` at `λ_resp = 5.0` (`26.35×` without InfoNCE vs. `0.95×` for
+  pure MSE) and degrading `mse_tir` (`0.427 → 0.769`). See
+  [`adr008_signal_weight_and_gradient_balance.md`](code/notes/explanation/adr008_signal_weight_and_gradient_balance.md)
+  for the full derivation and motivation for sweeping lower `signal_weight`
+  values (`EXP-20261129-01`).
 - **Active / pending work:** Fold-0 curriculum ablation `EXP-20261129-02`
   (`C1`, `E_warm = 0`) Stage-2 training and zero-shot probes are complete
   (paired analysis pending); loss-weight sweep `EXP-20261129-01` is drafted and
