@@ -48,7 +48,7 @@ flowchart LR
   YAML change. `rgb2d` is the 2D-texture face-ROI stream that shares the `tir`
   patch grid, making `tir,rgb2d,resp` (and `tir,rgb2d,bp,resp`) the supported
   visible+TIR fusion configurations.
-- **Constant-budget & anatomy-aware masking (`ADR-007` / `ADR-006`)** — one
+- **Constant-budget & anatomy-aware masking (`ADR-007` / `ADR-006` / `ADR-017`)** — one
   masking policy fixes the encoder input length at `n_budget` tokens (`200` on
   the active two-stream `tir,resp` arm; `350` on multi-visual fusion arms) on
   every training step, with no `[MASK]` tokens or padding in the encoder. It
@@ -56,8 +56,9 @@ flowchart LR
   spatial sampling** (`spatial_sampling: anatomy_aware`, guaranteeing anatomical
   core coverage on every step, [`ADR-007`](code/notes/design/ADR-007-two-stream-anatomy-aware-constant-budget-masking.md)),
   single-carrier visual steps ([`ADR-006`](code/notes/design/ADR-006-three-regime-virtual-sensing-masking.md)),
-  independent 1-D placement (`scattered` or contiguous `span`), and
-  evaluation-only budget-exempt probes (`--exempt_budget`) for full-frame
+  independent 1-D placement (`scattered`, contiguous `span`, or gap-controlled
+  `masked_span` [`ADR-017`](code/notes/design/ADR-017-masked-span-physio-placement.md)),
+  and evaluation-only budget-exempt probes (`--exempt_budget`) for full-frame
   remote-sensing inference.
 - **Composite respiration objective & cross-modal alignment (`ADR-008`)** —
   combines masked MSE, masked Pearson correlation, and band-limited respiratory
@@ -86,9 +87,9 @@ flowchart LR
   ([`ADR-016`](code/notes/design/ADR-016-mixed-precision-and-ddp-accumulation.md)),
   and auto-resuming 30-minute pre-training chains.
 - **Code-grounded documentation** — generated contracts, an indexed ADR
-  registry (`ADR-001`–`ADR-016`), 1-to-1 feature plans, experiment runbooks, a
-  terminology glossary, and measured baseline records live under
-  [`code/notes/`](code/notes/).
+  registry (`ADR-001`–`ADR-017`), 1-to-1 feature plans, experiment runbooks, a
+  terminology glossary, stakeholder explanations, and measured baseline records
+  live under [`code/notes/`](code/notes/).
 
 ## Included components
 
@@ -108,7 +109,7 @@ flowchart LR
 | [`code/scripts/hpc/`](code/scripts/hpc/) | Slurm launch, sweep, chain, and preprocessing jobs |
 | [`code/tests/`](code/tests/) | Pytest suite covering data, caches, masking policies, models, losses, runners, and ADR governance |
 | [`code/analysis/`](code/analysis/) | Standalone measurement scripts (e.g. respiration source-rate probe) |
-| [`code/notes/`](code/notes/) | Glossary, generated specs, ADR registry (`ADR-001`–`ADR-016`), plans, explanations, and eval baselines |
+| [`code/notes/`](code/notes/) | Glossary, generated specs, ADR registry (`ADR-001`–`ADR-017`), plans, explanations, and eval baselines |
 | [`notebooks/`](notebooks/) | TIR-ROI respiration notebook and workflow guide |
 | [`report/`](report/) | LaTeX thesis source |
 | [`presentation/`](presentation/) | Presentation source and slide builder |
@@ -225,8 +226,11 @@ Key Stage-2 configurations under [`code/configs/pretrain/`](code/configs/pretrai
   two-stream arm (`tir,resp`, 200-token budget, anatomy-aware stratified tubes)
   with the ADR-008 composite respiration objective (`alpha/beta/gamma = 1/2/1`,
   `lambda_resp = 5.0`) and Mode-2-gated InfoNCE alignment (`lambda_align = 0.5`).
+- `stage2_budget_tir_resp_2stream_anatomy_adr017.yaml` — ADR-017 two-stream
+  arm adding gap-controlled contiguous physiological masking
+  (`physio_placement: masked_span`, `[63, 125]` tokens) on top of ADR-008.
 - `stage2_budget_tir_resp_2stream_anatomy.yaml` — matched ADR-007 two-stream
-  pure-MSE comparator (`lambda_resp = 0.5`).
+  pure-MSE comparator (`lambda_resp = 0.5`, `align_weight = 0.0`).
 - `stage2_budget_3stream_curriculum.yaml` — three-stream (`tir,rgb2d,resp`,
   350-token budget) baseline with a two-phase virtual-sensing curriculum.
 - `stage2_budget_3regime_single_modality.yaml` — ADR-006 Phase-2 fusion arm
@@ -342,24 +346,37 @@ EXP_ROOT=$WORK_SCRATCH/pretrain_v1 FOLDS=0 \
   Stage-2-only sweeps and chained `--dependency=afterany` 30-minute allocations
   that resume automatically from periodic checkpoints. See
   [`adr005_pretrain_fold.sbatch`](code/scripts/hpc/adr005_pretrain_fold.sbatch)
-  for a single-fold 4-GPU template.
+  for a single-fold 4-GPU template, and
+  [`submit_adr007_probes.sbatch`](code/scripts/hpc/submit_adr007_probes.sbatch) /
+  [`submit_adr017_probes.sbatch`](code/scripts/hpc/submit_adr017_probes.sbatch)
+  for 1-GPU Stage-2 zero-shot probe matrices.
+- **No GPU compute on login nodes** ([`AGENTS.md`](AGENTS.md) §2): always submit
+  training, fine-tuning, and GPU evaluation via Slurm; reserve login nodes for
+  CPU-only utilities, cache checks, paired report aggregation, and the zero-GPU
+  floor probe.
 - Local wrappers under [`code/scripts/local/`](code/scripts/local/) run
   single-process smoke tests without DDP.
 
 ## Latest baseline results
 
 All figures below measure **zero-shot Stage-2** respiration reconstruction on
-the fold-0 held-out `test` role (27 unseen subjects, no Stage-3 fine-tuning).
+the fold-0 held-out `test` role (27 unseen subjects, no Stage-3 fine-tuning;
+non-gating pretext diagnostics per `ADR-008 §3.2` / `ADR-009 §1`).
 
-### Two-stream Stage-2 (`tir`, `resp`), fold 0 — ADR-008 composite arm (active)
+### Two-stream Stage-2 (`tir`, `resp`), fold 0 — ADR-008 composite arm & controlled ablations (active)
 
-Pre-trained `project_multimae_base` (103.9 M params, VideoMAE `k400` → `tir`
-adapter, 200-token budget, anatomy-aware stratified tubes, composite
-respiration loss `alpha/beta/gamma = 1/2/1`, `lambda_resp = 5.0`, Mode-2-gated
-InfoNCE `lambda_align = 0.5`) for **150 epochs** via a 13-link 4×A100 chain.
+Pre-trained `project_multimae_base` (103.9 M params with InfoNCE heads; 102.5 M
+without, VideoMAE `k400` → `tir` adapter, 200-token budget, anatomy-aware
+stratified tubes, composite respiration loss `alpha/beta/gamma = 1/2/1`,
+`lambda_resp = 5.0`, Mode-2-gated InfoNCE `lambda_align = 0.5`) for **150
+epochs** via a 13-link 4×A100 chain, alongside controlled Fold-0 ablations on
+the identical subject-disjoint partition (`digest = dc80d46cf8e7`).
 Records: [`README.md`](code/notes/eval/baselines/tir_resp/README.md),
 [`mode1_pretext_fold0.md`](code/notes/eval/baselines/tir_resp/mode1_pretext_fold0.md),
-[`multimae_style_panel.md`](code/notes/eval/baselines/tir_resp/multimae_style_panel.md).
+[`multimae_style_panel.md`](code/notes/eval/baselines/tir_resp/multimae_style_panel.md),
+[`adr007_pure_mse_fold0.md`](code/notes/eval/baselines/tir_resp/adr007_pure_mse_fold0.md),
+[`adr008_infonce_ablation_fold0.md`](code/notes/eval/baselines/tir_resp/adr008_infonce_ablation_fold0.md),
+[`adr017_pretext_fold0.md`](code/notes/eval/baselines/tir_resp/adr017_pretext_fold0.md).
 
 ![Two-stream masked reconstruction at three budget allocations plus a fully visible TIR remote-sensing column](code/notes/eval/baselines/tir_resp/artifacts/multimae_style_kept_density.png)
 
@@ -370,38 +387,58 @@ RESP → 5/36 tubes + 30 % RESP → 8/36 tubes + 0 % RESP); the fourth column is
 budget-exempt remote-sensing probe with all 36/36 TIR tubes (900 tokens)
 visible and RESP hidden.*
 
-Zero-shot hidden-respiration progression on fold-0 held-out `test` (1,742 clips
-for the two-stream arm; 1,594 clips for predecessors):
+Zero-shot hidden-respiration (`K_resp = 0`) progression on fold-0 held-out
+`test` (1,742 matched clips for all two-stream arms; 1,594 clips for
+multi-stream predecessors):
 
-| Stage-2 arm (fold 0, 150 ep) | Probe (`tir` / `resp` tokens) | Subject-median `r_masked` [95 % CI] | `Var(ŷ)` (subj. med.) | Peak err (subj. med.) | Record |
-| --- | --- | --- | ---: | ---: | --- |
-| Four-stream pure MSE (`tir,rgb2d,bp,resp`, ViT-S) | Mode 1, TIR-max | `+0.0062` | ≈ 0 | — | [`tir_rgb2d_bp_resp`](code/notes/eval/baselines/tir_rgb2d_bp_resp/resp_recon_arms_ab.md) |
-| Three-stream pure MSE (`tir,rgb2d,resp`, ViT-B) | Mode 1, TIR-max | `+0.113` `[+0.078, +0.136]` | ≈ 0 | — | [`tir_rgb2d_resp`](code/notes/eval/baselines/tir_rgb2d_resp/README.md) |
-| **Two-stream ADR-008 composite (`tir,resp`, ViT-B)** | Mode 1 (`200 / 0`, budgeted) | **`+0.326`** `[+0.244, +0.406]` | `0.472` | `4.92 bpm` | [`mode1_pretext_fold0.md`](code/notes/eval/baselines/tir_resp/mode1_pretext_fold0.md) |
-| **Two-stream ADR-008 composite (`tir,resp`, ViT-B)** | Remote sensing (`900 / 0`, exempt) | **`+0.382`** `[+0.273, +0.535]` | `0.652` | `3.66 bpm` | [`multimae_style_panel.md`](code/notes/eval/baselines/tir_resp/multimae_style_panel.md) |
-| Two-stream ADR-008 — rolled-TIR control | Remote sensing (`900 / 0`, 16-frame roll) | `+0.082` `[+0.038, +0.153]` | `0.628` | `5.49 bpm` | [`multimae_style_panel.md`](code/notes/eval/baselines/tir_resp/multimae_style_panel.md) |
+| Stage-2 arm (fold 0, 150 ep) | Probe (`tir` / `resp` tokens) | Subject-median `r_masked` [95 % CI] | `Var(ŷ)` (subj. med.) | Mean MSE (`z²`) | Peak err (subj. med.) | Record |
+| --- | --- | --- | ---: | ---: | ---: | --- |
+| Four-stream pure MSE (`tir,rgb2d,bp,resp`, ViT-S) | Mode 1, TIR-max | `+0.0062` | ≈ 0 | `1.025` | — | [`tir_rgb2d_bp_resp`](code/notes/eval/baselines/tir_rgb2d_bp_resp/resp_recon_arms_ab.md) |
+| Three-stream pure MSE (`tir,rgb2d,resp`, ViT-B) | Mode 1, TIR-max | `+0.113` `[+0.078, +0.136]` | ≈ 0 | `1.041` | — | [`tir_rgb2d_resp`](code/notes/eval/baselines/tir_rgb2d_resp/README.md) |
+| Matched 2-stream ADR-007 pure MSE (`P0`, `λ_resp=0.5, λ_align=0`) | Mode 1 (`200 / 0`) | `+0.227` `[+0.166, +0.298]` | `0.616` | `1.215` | `5.84 bpm` | [`adr007_pure_mse_fold0.md`](code/notes/eval/baselines/tir_resp/adr007_pure_mse_fold0.md) |
+| Matched 2-stream ADR-007 pure MSE (`P0`, `λ_resp=0.5, λ_align=0`) | Remote sensing (`900 / 0`) | `+0.289` `[+0.200, +0.404]` | `0.403` | `1.044` | `5.49 bpm` | [`adr007_pure_mse_fold0.md`](code/notes/eval/baselines/tir_resp/adr007_pure_mse_fold0.md) |
+| 2-stream ADR-008 w/o InfoNCE (`I0`, `λ_resp=5.0, λ_align=0`) | Mode 1 (`200 / 0`) | `+0.256` `[+0.186, +0.351]` | `0.442` | `1.062` | `4.63 bpm` | [`adr008_infonce_ablation_fold0.md`](code/notes/eval/baselines/tir_resp/adr008_infonce_ablation_fold0.md) |
+| 2-stream ADR-008 w/o InfoNCE (`I0`, `λ_resp=5.0, λ_align=0`) | Remote sensing (`900 / 0`) | `+0.315` `[+0.237, +0.461]` | `0.578` | `1.096` | `3.66 bpm` | [`adr008_infonce_ablation_fold0.md`](code/notes/eval/baselines/tir_resp/adr008_infonce_ablation_fold0.md) |
+| **2-stream Full ADR-008 (`A0`, `λ_resp=5.0, λ_align=0.5`)** | Mode 1 (`200 / 0`, budgeted) | **`+0.326`** `[+0.244, +0.406]` | `0.472` | **`0.979`** | `4.92 bpm` | [`mode1_pretext_fold0.md`](code/notes/eval/baselines/tir_resp/mode1_pretext_fold0.md) |
+| **2-stream Full ADR-008 (`A0`, `λ_resp=5.0, λ_align=0.5`)** | Remote sensing (`900 / 0`, exempt) | **`+0.382`** `[+0.273, +0.535]` | **`0.652`** | `1.004` | `3.66 bpm` | [`multimae_style_panel.md`](code/notes/eval/baselines/tir_resp/multimae_style_panel.md) |
+| 2-stream ADR-017 (`masked_span[63,125]` + ADR-008) | Mode 1 (`200 / 0`) / Remote (`900 / 0`) | `+0.330` / `+0.460` *(tied clip-paired vs `A0`)* | `0.453` / `0.625` | `1.005` / `1.007` | `4.58` / `3.66 bpm` | [`adr017_pretext_fold0.md`](code/notes/eval/baselines/tir_resp/adr017_pretext_fold0.md) |
+| 2-stream ADR-008 — rolled-TIR control | Remote sensing (`900 / 0`, 16-frame roll) | `+0.082` `[+0.038, +0.153]` | `0.628` | `1.441` | `5.49 bpm` | [`multimae_style_panel.md`](code/notes/eval/baselines/tir_resp/multimae_style_panel.md) |
 
-- **Collapse resolved, rate target still open:** ADR-008 lifts budgeted Mode-1
-  subject-median `r` ~2.9× over the three-stream pure-MSE baseline (`+0.113` →
-  `+0.326`) and eliminates conditional-mean collapse (`Var(ŷ) = 0.472`), while
-  spectral peak error (`4.92 bpm`) still misses the ADR-008 §3.2 failure
-  threshold (`> 3.0 bpm`).
-- **Full-frame remote-sensing gain is content-driven:** Providing the full
-  900-token TIR clip (`--exempt_budget`) raises subject-median `r` to `+0.382`
-  (per-clip paired Δ `+0.055 ± 0.007`, t = +8.40), `Var(ŷ)` to `0.652`, and
-  lowers peak error to `3.66 bpm`. Rolling TIR by 16 frames (2.56 s) collapses
-  subject-median `r` to `+0.082` (clip mean `+0.108`), confirming aligned
-  thermal content drives the gain.
-- **Predecessor baselines:** Three-stream (`tir,rgb2d,resp`, 150 epochs,
-  [`fold0_pretrain_150ep.md`](code/notes/eval/baselines/tir_rgb2d_resp/fold0_pretrain_150ep.md))
-  achieved `+0.996` inpainting and `+0.113` Mode-1 TIR-max vs `+0.080`
-  `rgb2d`-max, with content ablation showing TIR carried the signal while
-  random-init `rgb2d` had no measurable effect. Four-stream random-init
-  ViT-Small ([`fold0_pretrain_150ep.md`](code/notes/eval/baselines/tir_rgb2d_bp_resp/fold0_pretrain_150ep.md))
-  validated constant-budget mechanics over 31,050 steps at the zero-shot noise
-  floor (`+0.006`).
-- **Gating status:** Stage-3 five-fold evaluation against the matched pure-MSE
-  ADR-007 comparator (`ADR-008 §3.3`) has not yet been run.
+- **Two-stage collapse resolution (`ADR-007` vs. `ADR-008`):** Moving from
+  3-/4-stream to 2-stream anatomy-aware masking (`ADR-007`, `P0`) already
+  prevents literal flat-zero variance collapse (`Var ≈ 0` → `0.40–0.62`), yet
+  pure MSE still fails the constant-zero MSE floor on 22/27 subjects (`mean MSE
+  = 1.215 > 1.000` in `TIR-200`) and damps `TIR-900` amplitude (`0.403`).
+  `ADR-008` (`A0`) beats matched 2-stream pure MSE by paired **`+0.082`
+  (`t = +14.23`)** on `TIR-200` and **`+0.090` (`t = +12.71`)** on `TIR-900`,
+  breaks below `MSE = 1.000` (`0.979`, improving 25/27 subjects), and raises
+  `TIR-900` amplitude on **27/27 subjects** (`0.403 → 0.652`). Spectral peak
+  error (`4.92 bpm` in `TIR-200`, `3.66 bpm` in `TIR-900`) remains above
+  ADR-008 §3.2's `≤ 1.5 bpm` pretext target.
+- **Controlled InfoNCE ablation (`EXP-20261129-03`, `A0` vs. `I0`):** Isolating
+  symmetric InfoNCE (`λ_align = 0.5` vs. `0.0` at fixed `signal_weight = 5.0`
+  and `alpha/beta/gamma = 1/2/1`) shows a clean division of labor: composite
+  `L_resp` + elevated weight (`P0 → I0`) drives the breathing-rate error drop
+  (`5.84 → 4.63` / `5.49 → 3.66 bpm`), while **InfoNCE (`I0 → A0`) supplies
+  61–75 % of ADR-008's clip-paired correlation gain** (`+0.0708`, `t = +11.23`,
+  winning on `24/27` subjects in `TIR-200`; `+0.0654`, `t = +8.49`, `22/27` in
+  `TIR-900`) and pushes `TIR-200` MSE below `1.000` with zero visual penalty
+  (`mse_tir: 0.787 → 0.769`).
+- **ADR-017 contiguous masked spans (`EXP-20261127-01`):** Replacing scattered
+  respiration masking with `masked_span[63,125]` breaks the local-interpolation
+  shortcut (beating `np.interp` by paired `+0.357 / +0.403` on matched span
+  inpainting, Gates G0/G2/G3 PASS), while remaining statistically tied with
+  `ADR-008` on clip-paired `TIR-900` (`+0.008`, 95 % CI spans `0`).
+- **Full-frame remote-sensing gain is content-driven:** Providing all 900 TIR
+  tokens (`--exempt_budget`) lifts `A0` subject-median `r` to `+0.382` (paired
+  `Δ = +0.055 ± 0.007`, `t = +8.40`), while rolling TIR by 16 frames (2.56 s)
+  collapses `r` to `+0.082`, confirming aligned thermal content drives the gain.
+- **Active / pending work:** Fold-0 curriculum ablation `EXP-20261129-02`
+  (`C1`, `E_warm = 0`) Stage-2 training and zero-shot probes are complete
+  (paired analysis pending); loss-weight sweep `EXP-20261129-01` is drafted and
+  not yet submitted. **Gating Stage-3 fine-tuning & 5-fold `ADR-009`
+  session-wide `band_limited_pearson` Go/No-Go evaluation (`ADR-008 §3.3`)**
+  has not yet been run.
 
 ## Testing
 
@@ -427,7 +464,7 @@ python -m compileall .
 - [`code/notes/GLOSSARY.md`](code/notes/GLOSSARY.md) — canonical terminology,
   shapes, and notation
 - [`code/notes/design/README.md`](code/notes/design/README.md) — Architecture
-  Decision Records registry (`ADR-001`–`ADR-016`)
+  Decision Records registry (`ADR-001`–`ADR-017`)
 - [`code/notes/spec/`](code/notes/spec/) — generated architecture, data,
   engine, and execution contracts
 - [`code/notes/plan/README.md`](code/notes/plan/README.md) — training-run
@@ -435,8 +472,8 @@ python -m compileall .
   implementation plans ([`features/`](code/notes/plan/features/))
 - [`code/notes/eval/`](code/notes/eval/) — measured evaluation records and
   baselines
-- [`code/notes/explanation/`](code/notes/explanation/) — result and cluster
-  explanations
+- [`code/notes/explanation/`](code/notes/explanation/) — plain-English Stage-2
+  stakeholder takeaways, diagnostic figures, and cluster explanations
 - [`notebooks/TirROI_Resp_Guide.md`](notebooks/TirROI_Resp_Guide.md) — TIR-ROI
   respiration workflow guide
 - [`report/TUDaThesis/`](report/TUDaThesis/) — LaTeX thesis source
