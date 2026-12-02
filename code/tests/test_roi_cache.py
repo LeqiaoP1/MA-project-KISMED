@@ -399,3 +399,124 @@ def test_build_manifest_summarises_the_directory(tmp_path):
     by_name = {e['session']: e for e in m['entries']}
     assert by_name['S001_T1']['has_landmarks'] is False
     assert by_name['S002_T1']['reason'] == 'missing_ir_features'
+
+
+# --------------------------------------------------------------------------- #
+# Fix A: zero-copy NPZ memmap slicing, strided-before-resize, DataLoader flags
+# --------------------------------------------------------------------------- #
+def test_inspect_shard_and_memmap_slice_match_read_shard_byte_for_byte(tmp_path):
+    rng = np.random.default_rng(7)
+    frames = rng.integers(0, 256, size=(24, 18, 16, 3), dtype=np.uint8)
+    payload = _payload(n_frames=24, side=16)
+    payload['frames'] = frames
+    payload['box'] = np.asarray([10, 26, 20, 38], np.int32)
+    path = rc.write_shard(tmp_path, 'S001_T1', payload, compress=False)
+
+    idx = rc.inspect_shard(path)
+    assert not idx.compressed
+    assert idx.shape == (24, 18, 16, 3)
+    assert idx.dtype == np.dtype(np.uint8)
+    assert idx.box == (10, 26, 20, 38)
+    assert idx.n_frames == 24
+    assert idx.data_offset > 0
+
+    mm = rc.open_frames_memmap(idx)
+    try:
+        ref = rc.read_shard(path)['frames']
+        assert np.array_equal(mm[2:22], ref[2:22])
+        assert np.array_equal(mm[2:22:4], ref[2:22:4])
+    finally:
+        mm._mmap.close()
+
+
+def test_inspect_shard_marks_compressed_npz_and_refuses_memmap(tmp_path):
+    rng = np.random.default_rng(11)
+    payload = _payload(n_frames=8, side=10)
+    payload['frames'] = rng.integers(0, 256, size=(8, 10, 10, 3), dtype=np.uint8)
+    path = rc.write_shard(tmp_path, 'S001_T1', payload, compress=True)
+
+    idx = rc.inspect_shard(path)
+    assert idx.compressed
+    with pytest.raises(ValueError, match='compressed'):
+        rc.open_frames_memmap(idx)
+
+
+@pytest.mark.parametrize('compress', [False, True])
+def test_dataset_strided_clip_frames_and_resize_are_bit_identical(
+        tmp_path, monkeypatch, compress):
+    """Strided-before-resize + memmap (uncompressed) and fallback (compressed)
+    produce bit-identical tensors to loading all frames then striding."""
+    import collections
+    import torch
+
+    rng = np.random.default_rng(19)
+    n_frames, side = 40, 32
+    frames = rng.integers(0, 256, size=(n_frames, side, side, 3), dtype=np.uint8)
+    box = (100, 100 + side, 80, 80 + side)
+    payload = {
+        'frames': frames,
+        'box': np.asarray(box, np.int32),
+        'session': 'S001_T1',
+        'video': '/fake/T1.wmv',
+        'n_frames': n_frames,
+    }
+    rc.write_shard(tmp_path, 'S001_T1', payload, compress=compress)
+
+    # Minimal stub dataset instance bypassing raw-corpus discovery
+    ds = object.__new__(trd.BP4DPlusTIRRespDataset)
+    ds.roi_cache_root = str(tmp_path)
+    ds._cache_src_hw = (480, 726)
+    ds._shard_lru = 2
+    ds._shards = collections.OrderedDict()
+    ds._shard_indices = {}
+    ds._shard_mmap_lru = 64
+    ds._shard_mmaps = collections.OrderedDict()
+    ds._shard_mmaps_pid = -1
+    ds.input_size = 16
+    ds.roi_padding = 0.0
+    ds.crop_rule = trd.CROP_RULE_SQUARE
+    ds.target_idx = np.asarray([l - 1 for l in trd.TARGET_LANDMARKS], np.int64)
+    # Landmarks sitting safely inside the [100..132, 80..112] hull; make frame 3
+    # (an UN-STRIDED frame when stride=4!) push the box wider to prove the box
+    # still comes from ALL 20 frames, not only the strided 5.
+    ir = np.full((n_frames, trd.NUM_LANDMARKS, 2), 116.0, dtype=np.float32)
+    ir[:, :, 1] = 96.0
+    ir[7, ds.target_idx[0]] = (104.0, 84.0)
+    ir[7, ds.target_idx[1]] = (128.0, 108.0)
+    ds._ir_cache = {'S001_T1': ir}
+    ds.entries = [{'session': 'S001_T1', 'frame_start': 4, 'frame_end': 24}]
+    ds.respiration_clip = lambda idx, normalized=True: np.zeros(80, np.float32)
+
+    if not compress:
+        # Uncompressed shards must NEVER invoke full-shard read_shard
+        monkeypatch.setattr(
+            rc, 'read_shard',
+            lambda *a, **k: (_ for _ in ()).throw(
+                AssertionError('read_shard called on uncompressed shard')))
+
+    full = ds._load(0, frame_stride=1, max_frames=None, load_resp=False)
+    fast = ds._load(0, frame_stride=4, max_frames=5, load_resp=False)
+    assert fast['_roi_box'] == full['_roi_box']
+    assert torch.equal(fast['tir_video'], full['tir_video'][:, ::4][:, :5])
+
+    # Pickle safety: __getstate__ must strip open memmaps
+    state = ds.__getstate__()
+    assert len(state['_shard_mmaps']) == 0
+
+
+def test_make_data_loader_honors_num_workers_and_persistent_workers():
+    import argparse
+    import torch
+    from runners._common import make_data_loader
+
+    ds = torch.utils.data.TensorDataset(torch.randn(8, 2))
+    args = argparse.Namespace(batch_size=2, distributed=False,
+                              num_workers=4, pin_mem=False)
+    val_loader = make_data_loader(args, ds, shuffle=False, drop_last=False,
+                                  num_workers=0)
+    assert val_loader.num_workers == 0
+    assert val_loader.persistent_workers is False
+
+    train_loader = make_data_loader(args, ds, shuffle=True)
+    assert train_loader.num_workers == 4
+    assert train_loader.persistent_workers is True

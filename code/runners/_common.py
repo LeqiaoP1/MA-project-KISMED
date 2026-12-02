@@ -252,6 +252,7 @@ def make_data_loader(args, dataset, shuffle=True, drop_last=True,
     checkpoint comparable bit-for-bit (ADR-001 I6).
     """
     batch_size = batch_size or args.batch_size
+    nw = args.num_workers if num_workers is None else int(num_workers)
     if args.distributed:
         sampler = torch.utils.data.distributed.DistributedSampler(
             dataset, num_replicas=get_world_size(), rank=get_rank(),
@@ -263,8 +264,9 @@ def make_data_loader(args, dataset, shuffle=True, drop_last=True,
 
     loader = torch.utils.data.DataLoader(
         dataset, sampler=sampler, batch_size=batch_size,
-        num_workers=args.num_workers, pin_memory=args.pin_mem,
-        drop_last=drop_last)
+        num_workers=nw, pin_memory=args.pin_mem,
+        drop_last=drop_last,
+        persistent_workers=(nw > 0))
     return loader
 
 

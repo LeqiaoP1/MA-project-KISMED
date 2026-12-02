@@ -250,6 +250,58 @@ def test_g6_autocast_forward_and_backward_stay_finite(dtype):
     assert grads and all(bool(torch.isfinite(g).all()) for g in grads)
 
 
+@pytest.mark.parametrize('dtype', [torch.float16, torch.bfloat16])
+def test_g6_infonce_and_composite_disable_autocast_and_stay_fp32(
+        dtype, monkeypatch):
+    """ADR-008 §2.4 contract 4 / ADR-016 R4: InfoNCE cosine matmul and
+    CompositeRespLoss reductions must run with autocast disabled in FP32."""
+    import torch.nn.functional as F
+    from core import align_infonce
+
+    seen_dtypes = []
+    seen_autocast = []
+    real_ce = F.cross_entropy
+
+    def _spy_ce(logits, target, *args, **kwargs):
+        seen_dtypes.append(logits.dtype)
+        try:
+            seen_autocast.append(bool(torch.is_autocast_enabled('cpu')))
+        except TypeError:
+            seen_autocast.append(bool(torch.is_autocast_cpu_enabled()))
+        return real_ce(logits, target, *args, **kwargs)
+
+    monkeypatch.setattr(align_infonce.F, 'cross_entropy', _spy_ce)
+
+    torch.manual_seed(0)
+    v_tir = torch.randn(4, 16, dtype=dtype)
+    v_resp = torch.randn(4, 16, dtype=dtype)
+    ref = align_infonce.symmetric_infonce(
+        v_tir.float(), v_resp.float(), temperature=0.07, gather=False)
+    seen_dtypes.clear()
+    seen_autocast.clear()
+
+    with torch.autocast('cpu', dtype=dtype):
+        got = align_infonce.symmetric_infonce(
+            v_tir, v_resp, temperature=0.07, gather=False)
+
+    assert got.dtype is torch.float32
+    assert seen_dtypes == [torch.float32, torch.float32]
+    assert seen_autocast == [False, False]
+    assert torch.equal(got, ref)
+
+    comp = _composite(pearson_weight=2.0, spectral_weight=1.0)
+    pred_m = torch.randn(2, 4, comp.sig_kernel, dtype=dtype)
+    tgt_m = torch.randn(2, 4, comp.sig_kernel, dtype=torch.float32)
+    pred_f = torch.randn(2, comp.seq_len, dtype=dtype)
+    tgt_f = torch.randn(2, comp.seq_len, dtype=torch.float32)
+    mse = torch.tensor(0.5, dtype=dtype)
+    with torch.autocast('cpu', dtype=dtype):
+        out = comp(mse, pred_m, tgt_m, pred_f, tgt_f, n_masked=4)
+    for k in ('total', 'mse', 'pearson', 'spectral'):
+        assert out[k].dtype is torch.float32
+        assert torch.isfinite(out[k])
+
+
 # --------------------------------------------------------------------------- #
 # G7 — startup rejection (C1.7, §2.6, D3)
 # --------------------------------------------------------------------------- #

@@ -1,6 +1,6 @@
 # ADR-016: Automatic Mixed Precision (`--amp_dtype`) and DDP Gradient Accumulation
 
-- **Status**: Implemented (Pending Eval)
+- **Status**: Accepted *(promoted 2026-12-02 after Fold-0 4× A100 `bf16` throughput & parity evaluation)*
 - **Date**: 2026-10-13 (codified as ADR-016 on 2026-11-26)
 - **Author**: KISMED MA research team
 - **Related Spec/Plan**: `code/notes/plan/features/ADR-016-mixed-precision-and-ddp-accumulation-plan.md`, `code/notes/spec/03_engine_and_loss.md` (§7)
@@ -68,31 +68,41 @@ Training ViT-Base multimodal models across 5 subject-disjoint folds on Lichtenbe
 - **Per-engine bespoke AMP conditionals**: Rejected in favor of one central resolver in `code/utils/native_scaler.py` to prevent engine drift.
 - **Defaulting to `bf16` without HPC comparison**: Rejected so existing FP32 baselines remain strictly reproducible until measured on cluster GPUs.
 
+### 2.5 Thesis Experimental Precision Policy (Post-Criterion-3)
+- **Stage-2 pre-training (new ablations & 5-fold sweeps):** Run all arms with `--amp_dtype bf16` (or `amp_dtype: bf16` in new sweep configs) on Ampere+ GPUs (A100/H100/RTX 6000 Blackwell). Keep precision constant across every arm inside any paired comparison; never mix `none` and `bf16` within one k-fold experiment without explicit documentation.
+- **Stage-3 waveform fine-tuning:** Retain FP32 (`--amp_dtype none`, default) until a dedicated Stage-3 `bf16` parity check is run.
+- **Evaluation & inference:** Always FP32 (`evaluate_pretrain`, `run_eval_recon.py`, `run_evaluate*.py`).
+- **Backward compatibility:** `--amp_dtype` CLI default remains `'none'` so pre-existing FP32 commands and baselines stay reproducible.
+- **Thesis citation:** Cite `code/notes/eval/baselines/tir_resp/adr016_bf16_adr017_parity_fold0.md` (`EXP-20261202-01`) for the controlled 2 × 2 A100 justification (`3.30×` pure `bf16` speedup, `7.29×` with Fix A, `−25.2%` allocated VRAM, and Fold-0 `val` parity across all five RESP probes).
+
 ---
 
 ## 3. Falsifiable Criteria
 
 - **Criterion 1 (Policy & BDD conformance — CPU suite)**: Automated tests verify all five BDD scenarios: (1) default/`none` disables autocast and bypasses scaler; (2) `fp16` enables `float16` autocast + loss scaling; (3) `bf16` enables `bfloat16` autocast without scaling; (4) checkpoint resume logs a warning on `amp_dtype` mismatch and handles legacy checkpoints cleanly; (5) DDP `update_freq > 1` enters `no_sync()` on non-final micro-steps; plus CPU fail-soft and `loss_in_fp32=True` on `run_waveform.py`.
 - **Criterion 2 (Smoke execution)**: All training engines (`pretrain`, `finetune`/`waveform`, `au_probe`) complete bounded smoke steps with finite loss and logged `[amp]` startup banner.
-- **Criterion 3 (HPC GPU adoption gate — pending)**: Before claiming AMP speedup or using `bf16`/`fp16` for headline thesis sweeps, execute a matched 1-GPU HPC comparison (`AMP_DTYPE=none` vs. `bf16` vs. `fp16` on `smoke_pretrain.sbatch` / `submit_sweep.sbatch`) and record peak VRAM, step throughput, loss finiteness, and validation metric parity under `code/notes/eval/`.
+- **Criterion 3 (HPC GPU adoption gate — PASS 2026-12-02)**: Executed matched 4× A100 (`gaoc0001`, `batch_size=16`/GPU) comparison on the active 2-stream ADR-008 + ADR-017 arm (`EXP-20261202-01`) with a 2×2 decomposition separating loader I/O (`Fix A`) from `bf16` compute: pure `bf16` achieved **`3.30×`** speedup (`32.5 → 9.8 s/ep`; **`7.29×`** combined vs. pre-Fix-A FP32 `71.4 s/ep`), **−25.2% allocated / −34.5% reserved VRAM** (`6.79/9.15 GB → 5.08/5.99 GB`), zero NaN/Inf across 150 epochs, and full paired Fold-0 `val` parity vs. FP32 anchor `M0` across all 5 RESP inpainting & remote-reconstruction conditions (`respmax` `Δr = −0.0009`, `mid` `−0.0018`, `TIR-200` `−0.0029`, `TIR-900` `+0.0094`, `Δpeak_err ≤ 0.17 bpm`).
 
-- **Acceptance Artifacts**: `code/tests/test_amp.py` (18 BDD tests), HPC AMP benchmark note under `code/notes/eval/` (pending GPU run).
+- **Acceptance Artifacts**: `code/tests/test_amp.py` (24 BDD tests incl. autocast backward-exit & DDP `no_sync`), `code/tests/test_adr008_composite_objective.py` (FP32 InfoNCE/composite autocast-disabled checks), and `code/notes/eval/baselines/tir_resp/adr016_bf16_adr017_parity_fold0.md`.
 
 ---
 
 ## 4. Consequences & Trade-offs
 
-- **Positive**: Safe, unified, opt-in mixed precision across every training runner; eliminates wasted DDP communication during gradient accumulation; protects waveform/spectral losses in FP32; preserves exact backward compatibility with FP32 runs.
+- **Positive**: Safe, unified, opt-in mixed precision across every training runner; verified **`3.30×`** pure `bf16` compute speedup on A100 (`7.29×` combined with Fix A zero-copy memmap `.npz` loading) and **25–35% lower VRAM** with statistical parity on RESP waveform inpainting and reconstruction; eliminates wasted DDP communication during gradient accumulation; protects waveform/spectral/InfoNCE losses in FP32 via explicit `torch.autocast(..., enabled=False)`; preserves exact backward compatibility with FP32 runs (`--amp_dtype none` default).
 - **Negative / Technical Debt**:
-  - Throughput (`1.2–2×`) and memory (`25–50%`) benefits remain **unmeasured planning estimates** until Criterion 3 is executed on HPC GPUs (A100/H100/Blackwell); `Status` therefore remains `Implemented (Pending Eval)`.
-  - `BF16` acceleration requires Ampere-or-newer hardware (satisfied by Lichtenberg A100/H100/RTX 6000 Blackwell nodes).
+  - `BF16` acceleration requires Ampere-or-newer hardware (satisfied by Lichtenberg A100/H100/RTX 6000 Blackwell nodes) and only translates to wall-clock speedup when data loading is not scratch-I/O-bound (resolved by Fix A in `data/roi_cache.py`, `data/tir_resp_dataset.py`, `runners/_common.py`).
+  - `fp16` (`GradScaler`) remains unit-tested but unbenchmarked on A100 because `bf16` is strictly preferred on Ampere+ GPUs; Stage-3 fine-tuning `bf16` parity has not yet been measured separately.
   - Legacy `NativeScalerWithGradNormCount.state_dict_key = 'amp_scaler'` remains unused (`checkpoint.py` stores `'scaler'`) to avoid breaking existing checkpoints.
 
 ---
 
 ## 5. Reproducibility Record
 
-- **Run / Job IDs**: Implemented & CPU-verified 2026-10-13; GPU benchmark pending (`AMP_DTYPE={none,bf16,fp16}`).
-- **Evidence Artifacts**: As-built record in `code/notes/plan/features/ADR-016-mixed-precision-and-ddp-accumulation-plan.md`.
-- **Tests / Smoke Checks**: `code/tests/test_amp.py` (18 tests passing).
+- **Run / Job IDs**:
+  - Initial implementation & CPU verification: 2026-10-13.
+  - Pre-run AMP hardening (`engines/{pretrain,au_probe}.py` backward outside autocast; `core/{align_infonce,resp_composite}.py` `autocast(enabled=False)` guards; Fix A loader) & A100 evaluation: 2026-12-02.
+  - Slurm jobs (`gaoc0001`, 4× A100): `57928166` (`bf16` pre-Fix A), `57932769` + `57936209` (`bf16` + Fix A, 150 epochs, `checkpoint-0149.pth` sha256 `3c35fa7e9a92…`), `57945965` (matched 5-epoch `FP32` + Fix A bench), `57940069` + `57940127` (Fold-0 `val` 5-condition probes, FP32 inference).
+- **Evidence Artifacts**: As-built record in `code/notes/plan/features/ADR-016-mixed-precision-and-ddp-accumulation-plan.md`; experiment protocol in `code/notes/plan/experiments/exp_20261202_adr016_bf16_adr017_parity.md`; measured results in `code/notes/eval/baselines/tir_resp/adr016_bf16_adr017_parity_fold0.md`.
+- **Tests / Smoke Checks**: `code/tests/test_amp.py` (24 passed), `code/tests/test_adr008_composite_objective.py` (39 passed), full suite `1,009 passed` on 2026-12-02.
 - **Rollback / Rejection Condition**: Omit `--amp_dtype` or pass `--amp_dtype none` to execute the pure FP32 path with zero code changes.

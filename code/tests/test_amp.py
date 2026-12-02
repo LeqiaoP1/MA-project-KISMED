@@ -12,6 +12,7 @@ Scenario map (see the "BDD Acceptance Criteria" section of ADR-016-mixed-precisi
   5. DDP gradient accumulation + plumbing (no_sync / runner wiring).
 """
 import argparse
+import contextlib
 import os
 import sys
 
@@ -22,8 +23,8 @@ CODE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if CODE_DIR not in sys.path:
     sys.path.insert(0, CODE_DIR)
 
-from utils import (AMP_DTYPES, NativeScalerWithGradNormCount, add_amp_args,
-                   autocast_context, resolve_amp, scaler_enabled)
+from utils import (AMP_DTYPES, AmpConfig, NativeScalerWithGradNormCount,
+                   add_amp_args, autocast_context, resolve_amp, scaler_enabled)
 from utils.checkpoint import load_model, save_model
 
 CUDA = torch.device('cuda')
@@ -189,3 +190,122 @@ def test_add_amp_args_defaults_to_none_and_lists_three_modes():
         assert p.parse_args(['--amp_dtype', mode]).amp_dtype == mode
     with pytest.raises(SystemExit):                 # argparse rejects the rest
         p.parse_args(['--amp_dtype', 'int8'])
+
+
+# --------------------------------------------------------------------------- #
+# Scenario 5b: engine invariants -- autocast scope & DDP no_sync accumulation
+# --------------------------------------------------------------------------- #
+def _cpu_autocast_enabled() -> bool:
+    try:
+        return bool(torch.is_autocast_enabled('cpu'))
+    except TypeError:                               # torch < 2.4
+        return bool(torch.is_autocast_cpu_enabled())
+
+
+class _SpyModel(torch.nn.Module):
+    """Tiny stub exposing ``no_sync()`` and recording autocast/no_sync state."""
+
+    def __init__(self, *, return_loss: bool = False):
+        super().__init__()
+        self.linear = torch.nn.Linear(4, 2)
+        self.return_loss = return_loss
+        self.in_no_sync = False
+        self.fwd_autocast: list = []
+        self.fwd_no_sync: list = []
+
+    def set_train(self, mode: bool = True):
+        self.train(mode)
+
+    @contextlib.contextmanager
+    def no_sync(self):
+        self.in_no_sync = True
+        try:
+            yield
+        finally:
+            self.in_no_sync = False
+
+    def forward(self, x):
+        self.fwd_autocast.append(_cpu_autocast_enabled())
+        self.fwd_no_sync.append(self.in_no_sync)
+        y = self.linear(x)
+        if self.return_loss:
+            return {'loss': (y ** 2).mean()}
+        return y
+
+
+class _SpyScaler:
+    """Wraps ``NativeScalerWithGradNormCount`` and records autocast/no_sync."""
+
+    def __init__(self, model: _SpyModel):
+        self.inner = NativeScalerWithGradNormCount()
+        self.model = model
+        self.bwd_autocast: list = []
+        self.bwd_no_sync: list = []
+
+    def __call__(self, loss, optimizer, **kwargs):
+        self.bwd_autocast.append(_cpu_autocast_enabled())
+        self.bwd_no_sync.append(self.model.in_no_sync)
+        return self.inner(loss, optimizer, **kwargs)
+
+
+@pytest.mark.parametrize('engine_name', ['pretrain', 'finetune', 'au_probe'])
+def test_engines_exit_autocast_before_backward_and_enter_no_sync_on_accum(
+        engine_name):
+    """Forward runs inside autocast; backward/step runs OUTSIDE autocast;
+    DDP ``no_sync()`` wraps non-final micro-steps under ``update_freq > 1``."""
+    from engines import au_probe, finetune, pretrain
+
+    cpu_bf16 = AmpConfig(mode='bf16', dtype=torch.bfloat16, enabled=True,
+                         scaler=False, device_type='cpu')
+    model = _SpyModel(return_loss=(engine_name == 'pretrain'))
+    opt = torch.optim.SGD(model.parameters(), lr=0.05)
+    scaler = _SpyScaler(model)
+    batches = [(torch.randn(2, 4), torch.rand(2, 2)) for _ in range(4)]
+
+    if engine_name == 'pretrain':
+        pretrain.train_one_epoch(
+            model, batches, opt, torch.device('cpu'), epoch=0,
+            loss_scaler=scaler, update_freq=2, amp_config=cpu_bf16)
+    elif engine_name == 'finetune':
+        finetune.train_one_epoch(
+            model, torch.nn.MSELoss(), batches, opt, torch.device('cpu'),
+            epoch=0, loss_scaler=scaler, update_freq=2, amp_config=cpu_bf16)
+    else:
+        au_probe.train_one_epoch_au(
+            model, batches, opt, torch.device('cpu'), epoch=0,
+            criterion=torch.nn.BCEWithLogitsLoss(), loss_scaler=scaler,
+            update_freq=2, amp_config=cpu_bf16)
+
+    # Forward was inside autocast; backward/optimizer step was OUTSIDE autocast
+    assert model.fwd_autocast == [True, True, True, True]
+    assert scaler.bwd_autocast == [False, False, False, False]
+    # Non-final micro-steps (0, 2) entered no_sync for BOTH forward & backward
+    assert model.fwd_no_sync == [True, False, True, False]
+    assert scaler.bwd_no_sync == [True, False, True, False]
+
+
+@pytest.mark.parametrize('engine_name', ['pretrain', 'finetune', 'au_probe'])
+def test_engines_never_enter_no_sync_when_update_freq_is_one(engine_name):
+    from engines import au_probe, finetune, pretrain
+
+    model = _SpyModel(return_loss=(engine_name == 'pretrain'))
+    opt = torch.optim.SGD(model.parameters(), lr=0.05)
+    scaler = _SpyScaler(model)
+    batches = [(torch.randn(2, 4), torch.rand(2, 2)) for _ in range(3)]
+
+    if engine_name == 'pretrain':
+        pretrain.train_one_epoch(
+            model, batches, opt, torch.device('cpu'), epoch=0,
+            loss_scaler=scaler, update_freq=1)
+    elif engine_name == 'finetune':
+        finetune.train_one_epoch(
+            model, torch.nn.MSELoss(), batches, opt, torch.device('cpu'),
+            epoch=0, loss_scaler=scaler, update_freq=1)
+    else:
+        au_probe.train_one_epoch_au(
+            model, batches, opt, torch.device('cpu'), epoch=0,
+            criterion=torch.nn.BCEWithLogitsLoss(), loss_scaler=scaler,
+            update_freq=1)
+
+    assert model.fwd_no_sync == [False, False, False]
+    assert scaler.bwd_no_sync == [False, False, False]

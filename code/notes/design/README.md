@@ -51,7 +51,7 @@ under [`../plan/features/`](../plan/features/) pairs 1-to-1 with an ADR here.
 ### E. Compute & Execution Infrastructure
 | ADR | Research Aspect | Status | Implementation Plan / Spec |
 |---|---|---|---|
-| [`ADR-016`](ADR-016-mixed-precision-and-ddp-accumulation.md) | Automatic mixed precision (`--amp_dtype`) & DDP `no_sync` gradient accumulation | `Implemented (Pending Eval)` | [`ADR-016-mixed-precision-and-ddp-accumulation-plan.md`](../plan/features/ADR-016-mixed-precision-and-ddp-accumulation-plan.md) |
+| [`ADR-016`](ADR-016-mixed-precision-and-ddp-accumulation.md) | Automatic mixed precision (`--amp_dtype`) & DDP `no_sync` gradient accumulation | `Accepted` | [`ADR-016-mixed-precision-and-ddp-accumulation-plan.md`](../plan/features/ADR-016-mixed-precision-and-ddp-accumulation-plan.md) |
 
 ---
 
