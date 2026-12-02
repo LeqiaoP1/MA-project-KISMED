@@ -46,14 +46,16 @@ def train_one_epoch_au(model: nn.Module, data_loader: Iterable,
 
         final_step = (data_iter_step + 1) % max(1, update_freq) == 0
         with contextlib.ExitStack() as stack:
-            stack.enter_context(autocast_context(amp_config))
             # DDP: skip the gradient all-reduce on accumulation micro-steps
             # (a no-op for update_freq == 1, i.e. every existing config)
             if not final_step and hasattr(model, 'no_sync'):
                 stack.enter_context(model.no_sync())
 
-            logits = model(samples)
-            loss = criterion(logits, targets)
+            # autocast the forward/loss ONLY; backward and optimizer.step run
+            # outside autocast (PyTorch AMP contract, mirrors engines/finetune.py)
+            with autocast_context(amp_config):
+                logits = model(samples)
+                loss = criterion(logits, targets)
             loss = loss / max(1, update_freq)
 
             if loss_scaler is None:

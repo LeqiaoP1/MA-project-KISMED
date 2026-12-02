@@ -739,7 +739,7 @@ class BP4DPlusTIRRespDataset(Dataset):
                  roi_cache: Optional[str] = None,
                  roi_cache_lru: int = 2,
                  resp_cache: Optional[str] = None,
-                 resp_cache_lru: int = 8,
+                 resp_cache_lru: int = 1024,
                  verbose: bool = False):
         if clip_seconds <= 0 or fps <= 0 or resp_fs <= 0:
             raise ValueError('clip_seconds, fps and resp_fs must be positive')
@@ -794,6 +794,13 @@ class BP4DPlusTIRRespDataset(Dataset):
         self._cache_src_hw: Tuple[int, int] = (0, 0)
         self._shard_lru = max(1, int(roi_cache_lru))
         self._shards: 'collections.OrderedDict[str, dict]' = collections.OrderedDict()
+        # Lightweight zero-copy metadata + PID-guarded memmap LRU for
+        # uncompressed .npz shards (avoids re-reading 66-208 MB per clip).
+        self._shard_indices: Dict[str, object] = {}
+        self._shard_mmap_lru = max(64, self._shard_lru)
+        self._shard_mmaps: 'collections.OrderedDict[str, np.memmap]' = \
+            collections.OrderedDict()
+        self._shard_mmaps_pid = os.getpid()
         if roi_cache:
             self._attach_cache(str(roi_cache))
 
@@ -1365,13 +1372,64 @@ class BP4DPlusTIRRespDataset(Dataset):
             f'``runners/run_build_{"roi" if kind == "roi_cache" else "resp"}'
             f'_cache.py --status`` then ``--build``.')
 
-    def _shard(self, session: str) -> Optional[dict]:
-        """One cached shard, LRU-cached.
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        # Never pickle open memmap handles across worker spawn.
+        state['_shard_mmaps'] = collections.OrderedDict()
+        state['_shard_mmaps_pid'] = -1
+        return state
 
-        The LRU is not an optimisation detail: without it every clip of a task
-        would re-decompress the whole union crop -- ~17 overlapping windows x
-        66 MB, against a single 3.2 s decode -- which is the difference between
-        the cache being clearly worth it and merely breaking even.
+    def _shard_index(self, session: str):
+        """Return cached :class:`data.roi_cache.ShardIndex` (metadata only)."""
+        if self.roi_cache_root is None:
+            return None
+        idx = self._shard_indices.get(session)
+        if idx is not None:
+            return idx
+        try:
+            from . import roi_cache as rc
+        except ImportError:
+            from data import roi_cache as rc
+        path = rc.shard_path(self.roi_cache_root, session)
+        if not path.is_file():
+            raise FileNotFoundError(
+                f'{session}: no shard in {self.roi_cache_root} -- the cache is '
+                f'INCOMPLETE. Run `runners/run_build_roi_cache.py --status` '
+                f'then --build (or --index to see the reasons), or unset '
+                f'roi_cache to fall back to decoding.')
+        idx = rc.inspect_shard(path)
+        self._shard_indices[session] = idx
+        return idx
+
+    def _shard_mmap(self, session: str, idx) -> np.memmap:
+        """PID-safe bounded LRU of read-only ``np.memmap`` frame views."""
+        pid = os.getpid()
+        if pid != self._shard_mmaps_pid:
+            # Forked DataLoader worker: drop parent mappings without closing
+            # shared parent FDs, then build this worker's own LRU cleanly.
+            self._shard_mmaps = collections.OrderedDict()
+            self._shard_mmaps_pid = pid
+        mm = self._shard_mmaps.get(session)
+        if mm is not None:
+            self._shard_mmaps.move_to_end(session)
+            return mm
+        try:
+            from . import roi_cache as rc
+        except ImportError:
+            from data import roi_cache as rc
+        mm = rc.open_frames_memmap(idx)
+        self._shard_mmaps[session] = mm
+        while len(self._shard_mmaps) > self._shard_mmap_lru:
+            _, old = self._shard_mmaps.popitem(last=False)
+            try:
+                if getattr(old, '_mmap', None) is not None:
+                    old._mmap.close()
+            except Exception:
+                pass
+        return mm
+
+    def _shard(self, session: str) -> Optional[dict]:
+        """One cached shard, LRU-cached (used for compressed ``.npz`` fallback).
 
         A MISSING shard is an ERROR, never a fallback: a partially built cache
         must fail loudly rather than silently decode (defeating the point) or
@@ -1410,26 +1468,45 @@ class BP4DPlusTIRRespDataset(Dataset):
         frames = self._frames(entry)
         return int(frames.shape[1]), int(frames.shape[2])
 
-    def _clip_frames(self, entry: dict) -> Tuple[np.ndarray, Tuple[int, int]]:
+    def _clip_frames(self, entry: dict, *, frame_stride: int = 1,
+                     max_frames: Optional[int] = None) -> Tuple[np.ndarray, Tuple[int, int]]:
         """``(frames, origin_xy)`` for one clip, from the cache when attached.
 
-        ``origin_xy`` is the source-pixel position of ``frames[0, 0]``: ``(0, 0)``
+        ``origin`` is the source-pixel position of ``frames[0, 0]``: ``(0, 0)``
         for a decoded clip, or the union box's corner for a cached one. The
         caller subtracts it from the source-pixel box before slicing, which is
         exactly what keeps ONE cache serving every hop and every ``input_size``.
+
+        When ``frame_stride > 1`` / ``max_frames`` are supplied, ONLY the kept
+        frames are sliced out of the uncompressed ``.npz`` memmap before
+        cropping/resizing (bit-identical to resizing all frames then striding).
         """
-        sh = self._shard(entry['session'])
-        if sh is None:
-            return self._frames(entry), (0, 0)
+        stride = max(1, int(frame_stride))
+        idx = self._shard_index(entry['session'])
+        if idx is None:
+            frames = self._frames(entry)
+            if stride > 1:
+                frames = frames[::stride]
+            if max_frames is not None:
+                frames = frames[:int(max_frames)]
+            return frames, (0, 0)
         f0, f1 = int(entry['frame_start']), int(entry['frame_end'])
-        n = int(sh['n_frames'])
+        n = int(idx.n_frames)
         if f1 > n:
             raise IndexError(
                 f'{entry["session"]}: clip frames {f0}..{f1} exceed the {n} '
                 f'cached frames -- the shard came from a shorter track than '
                 f'this run expects.')
-        bx0, _, by0, _ = (int(v) for v in sh['box'])
-        return sh['frames'][f0:f1], (bx0, by0)
+        bx0, _, by0, _ = (int(v) for v in idx.box)
+        if not idx.compressed:
+            view = self._shard_mmap(entry['session'], idx)
+        else:
+            sh = self._shard(entry['session'])
+            view = sh['frames']
+        frames = view[f0:f1:stride]
+        if max_frames is not None:
+            frames = frames[:int(max_frames)]
+        return frames, (bx0, by0)
 
     def _frames(self, entry: dict) -> np.ndarray:
         """Decode the clip's frames as uint8 RGB ``[T, H, W, 3]``.
@@ -1560,27 +1637,32 @@ class BP4DPlusTIRRespDataset(Dataset):
         return out
 
     # ------------------------------------------------------------------ item
-    def _load(self, index: int) -> dict:
+    def _load(self, index: int, *, frame_stride: int = 1,
+              max_frames: Optional[int] = None,
+              load_resp: bool = True) -> dict:
         entry = self.entries[index]
         session = entry['session']
         ir = self._landmarks(session)
         pts = ir[entry['frame_start']:entry['frame_end']][:, self.target_idx, :]
 
-        frames, origin = self._clip_frames(entry)
+        frames, origin = self._clip_frames(
+            entry, frame_stride=frame_stride, max_frames=max_frames)
         h, w = self._source_hw(entry)
         box = roi_box_from_landmarks(pts, w, h, self.roi_padding,
                                      crop_rule=self.crop_rule)
-        patches = self._roi_patches(entry, frames, box, origin)  # [T, s, s, 3]
+        patches = self._roi_patches(entry, frames, box, origin)  # [T', s, s, 3]
 
-        # [T, H, W, C] uint8 RGB -> [C, T, H, W] float in [0, 1]
+        # [T', H, W, C] uint8 RGB -> [C, T', H, W] float in [0, 1]
         tir = torch.from_numpy(np.ascontiguousarray(patches.transpose(3, 0, 1, 2)))
         tir = tir.to(torch.float32).div_(255.0)
 
-        resp = self.respiration_clip(index)
-        return {'tir_video': tir,
-                'resp_signal': torch.from_numpy(resp),
-                'subject_task': session,
-                '_entry': entry, '_roi_box': box}
+        out = {'tir_video': tir,
+               'subject_task': session,
+               '_entry': entry, '_roi_box': box}
+        if load_resp:
+            resp = self.respiration_clip(index)
+            out['resp_signal'] = torch.from_numpy(resp)
+        return out
 
     def _preload(self) -> None:
         self._preloaded = [self._load(i) for i in range(len(self.entries))]
@@ -1755,7 +1837,7 @@ class TirRoiRespPretrainDataset(Dataset):
                  roi_cache: Optional[str] = None,
                  roi_cache_lru: int = 2,
                  resp_cache: Optional[str] = None,
-                 resp_cache_lru: int = 8,
+                 resp_cache_lru: int = 1024,
                  allow_empty: bool = False,
                  verbose: bool = False):
         self.streams = tuple(str(s).strip() for s in streams if str(s).strip())
@@ -1826,32 +1908,42 @@ class TirRoiRespPretrainDataset(Dataset):
 
     # ------------------------------------------------------------------ item
     def __getitem__(self, index: int) -> dict:
-        item = self.base[index]                       # tir [3,nf,S,S] + volts
-        tir = item['tir_video']
-        if self.temporal_stride > 1:
-            tir = tir[:, ::self.temporal_stride]      # decimate INSIDE the window
-        tir = tir[:, :self.num_frames]                # drop the tubelet tail
-        if tir.shape[1] != self.num_frames:
-            raise RuntimeError(
-                f'{self.entries[index]["session"]}: ROI clip has '
-                f'{tir.shape[1]} frames, geometry needs {self.num_frames}')
-
-        # Resample the PRE-normalisation window onto the model grid and z-score
-        # the EXACT samples the model predicts. Doing it after the tubelet trim
-        # and the resample is what makes the label exactly zero-mean / unit-std
-        # over ``L``; normalising only the 1000 Hz window would leave the
-        # truncation offset in the target. The base item stays the label at ITS
-        # resolution (``resp_len``) for the inspectors and the checks.
-        raw = self.base.respiration_clip(index, normalized=False)
-        resp = np.interp(self._resp_idx,
-                         np.arange(raw.shape[0], dtype=np.float64),
-                         raw.astype(np.float64)).astype(np.float32)
-        resp = self.base._normalize(resp)
+        if index < 0:
+            index += len(self.entries)
+        if not 0 <= index < len(self.entries):
+            raise IndexError(index)
 
         out = {}
         if 'tir' in self.streams:
+            if self.base._preloaded:
+                tir = self.base[index]['tir_video']
+                if self.temporal_stride > 1:
+                    tir = tir[:, ::self.temporal_stride]
+                tir = tir[:, :self.num_frames]
+            else:
+                # Slice & resize ONLY the kept strided frames (box is still
+                # computed from all 200 landmarks inside _load -> bit-identical)
+                tir = self.base._load(
+                    index, frame_stride=self.temporal_stride,
+                    max_frames=self.num_frames, load_resp=False)['tir_video']
+            if tir.shape[1] != self.num_frames:
+                raise RuntimeError(
+                    f'{self.entries[index]["session"]}: ROI clip has '
+                    f'{tir.shape[1]} frames, geometry needs {self.num_frames}')
             out['tir'] = tir.contiguous()
+
         if 'resp' in self.streams:
+            # Resample the PRE-normalisation window onto the model grid and z-score
+            # the EXACT samples the model predicts. Doing it after the tubelet trim
+            # and the resample is what makes the label exactly zero-mean / unit-std
+            # over ``L``; normalising only the 1000 Hz window would leave the
+            # truncation offset in the target. The base item stays the label at ITS
+            # resolution (``resp_len``) for the inspectors and the checks.
+            raw = self.base.respiration_clip(index, normalized=False)
+            resp = np.interp(self._resp_idx,
+                             np.arange(raw.shape[0], dtype=np.float64),
+                             raw.astype(np.float64)).astype(np.float32)
+            resp = self.base._normalize(resp)
             out['resp'] = torch.from_numpy(resp).unsqueeze(0)      # [1, L]
         return out
 
@@ -1933,7 +2025,7 @@ class TirRoiRespFinetuneDataset(TirRoiRespPretrainDataset):
                  roi_cache: Optional[str] = None,
                  roi_cache_lru: int = 2,
                  resp_cache: Optional[str] = None,
-                 resp_cache_lru: int = 8,
+                 resp_cache_lru: int = 1024,
                  verbose: bool = False):
         if target != 'resp':
             raise ValueError(

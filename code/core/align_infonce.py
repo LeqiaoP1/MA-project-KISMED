@@ -173,27 +173,30 @@ def symmetric_infonce(v_tir: torch.Tensor, v_resp: torch.Tensor,
             f'symmetric_infonce: expected matching [B, d] embeddings, got '
             f'{tuple(v_tir.shape)} / {tuple(v_resp.shape)}.')
 
-    a = _l2_normalize(v_tir, eps)
-    b = _l2_normalize(v_resp, eps)
+    # Explicitly disable autocast so the cosine matmul (`@`) cannot be
+    # downcast back to fp16/bf16 under CUDA/CPU autocast (ADR-008 §2.4, ADR-016 R4).
+    with torch.autocast(device_type=v_tir.device.type, enabled=False):
+        a = _l2_normalize(v_tir, eps)
+        b = _l2_normalize(v_resp, eps)
 
-    world, rank = 1, 0
-    if (gather and torch.distributed.is_available()
-            and torch.distributed.is_initialized()):
-        world = int(torch.distributed.get_world_size())
-        rank = int(torch.distributed.get_rank())
-    if world > 1:
-        gathered_tir = _gather_keep_local_grad(a, world, rank)
-        gathered_resp = _gather_keep_local_grad(b, world, rank)
-    else:
-        gathered_tir, gathered_resp, rank = a, b, 0
+        world, rank = 1, 0
+        if (gather and torch.distributed.is_available()
+                and torch.distributed.is_initialized()):
+            world = int(torch.distributed.get_world_size())
+            rank = int(torch.distributed.get_rank())
+        if world > 1:
+            gathered_tir = _gather_keep_local_grad(a, world, rank)
+            gathered_resp = _gather_keep_local_grad(b, world, rank)
+        else:
+            gathered_tir, gathered_resp, rank = a, b, 0
 
-    if gathered_tir.shape[0] < 2:
-        # a single row has no negative and no defined positive rank (§2.3.3)
-        return a.new_zeros(())
+        if gathered_tir.shape[0] < 2:
+            # a single row has no negative and no defined positive rank (§2.3.3)
+            return a.new_zeros(())
 
-    labels = (torch.arange(a.shape[0], device=a.device, dtype=torch.long)
-              + rank * a.shape[0])
-    logits_t2r = (a @ gathered_resp.t().float()) / float(temperature)
-    logits_r2t = (b @ gathered_tir.t().float()) / float(temperature)
-    return 0.5 * (F.cross_entropy(logits_t2r, labels)
-                  + F.cross_entropy(logits_r2t, labels))
+        labels = (torch.arange(a.shape[0], device=a.device, dtype=torch.long)
+                  + rank * a.shape[0])
+        logits_t2r = (a @ gathered_resp.t().float()) / float(temperature)
+        logits_r2t = (b @ gathered_tir.t().float()) / float(temperature)
+        return 0.5 * (F.cross_entropy(logits_t2r, labels)
+                      + F.cross_entropy(logits_r2t, labels))

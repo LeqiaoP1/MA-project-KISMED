@@ -128,31 +128,32 @@ def train_one_epoch(model: torch.nn.Module, data_loader: Iterable,
 
         final_step = (data_iter_step + 1) % update_freq == 0
         with contextlib.ExitStack() as stack:
-            # autocast the forward/loss: a no-op unless --amp_dtype fp16/bf16
-            stack.enter_context(autocast_context(amp_config))
             # DDP: skip the gradient all-reduce on accumulation micro-steps
             # (a no-op for update_freq == 1, i.e. every existing config)
             if not final_step and hasattr(model, 'no_sync'):
                 stack.enter_context(model.no_sync())
 
-            if isinstance(batch, dict):
-                x = {k: v.to(device, non_blocking=True) for k, v in batch.items()}
-                # global step index -> reproducible, rank-independent plan
-                global_step = (epoch * max(1, int(steps_per_epoch))
-                               + data_iter_step)
-                out = model(
-                    x,
-                    counts_generator=counts_generator(
-                        mask_base, epoch, global_step),
-                    placement_generator=placement_generator(
-                        mask_base, epoch, global_step, rank=rank),
-                    **({'epoch': epoch} if epoch_kwarg else {}),
-                    **({'step': global_step} if step_kwarg else {}))
-                loss = out['loss'] / update_freq
-            else:
-                samples = batch[0].to(device, non_blocking=True)
-                out = model(samples)
-                loss = (out['loss'] if isinstance(out, dict) else out) / update_freq
+            # autocast the forward/loss ONLY; backward and optimizer.step run
+            # outside autocast (PyTorch AMP contract, mirrors engines/finetune.py)
+            with autocast_context(amp_config):
+                if isinstance(batch, dict):
+                    x = {k: v.to(device, non_blocking=True) for k, v in batch.items()}
+                    # global step index -> reproducible, rank-independent plan
+                    global_step = (epoch * max(1, int(steps_per_epoch))
+                                   + data_iter_step)
+                    out = model(
+                        x,
+                        counts_generator=counts_generator(
+                            mask_base, epoch, global_step),
+                        placement_generator=placement_generator(
+                            mask_base, epoch, global_step, rank=rank),
+                        **({'epoch': epoch} if epoch_kwarg else {}),
+                        **({'step': global_step} if step_kwarg else {}))
+                    loss = out['loss'] / update_freq
+                else:
+                    samples = batch[0].to(device, non_blocking=True)
+                    out = model(samples)
+                    loss = (out['loss'] if isinstance(out, dict) else out) / update_freq
 
             if loss_scaler is None:
                 loss.backward()

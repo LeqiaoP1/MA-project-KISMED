@@ -86,34 +86,35 @@ class MaskedPearsonLoss(nn.Module):
                 target_masked: torch.Tensor) -> torch.Tensor:
         """``pred_masked`` / ``target_masked``: ``[B, n_masked * k]`` (masked
         positions only, already gathered and flattened)."""
-        p = pred_masked.float()
-        t = target_masked.float()
-        if p.dim() != 2 or t.dim() != 2:
-            raise ValueError(
-                f'MaskedPearsonLoss: expected [B, M_pts] inputs; got '
-                f'{tuple(p.shape)} / {tuple(t.shape)}.')
-        if p.shape != t.shape:
-            raise ValueError(
-                f'MaskedPearsonLoss: shape mismatch {tuple(p.shape)} vs '
-                f'{tuple(t.shape)}.')
-        zero = p.new_zeros(())
-        if p.shape[-1] < 2:
-            # a single sample cannot have a correlation (§2.2.2)
-            return zero
+        with torch.autocast(device_type=pred_masked.device.type, enabled=False):
+            p = pred_masked.float()
+            t = target_masked.float()
+            if p.dim() != 2 or t.dim() != 2:
+                raise ValueError(
+                    f'MaskedPearsonLoss: expected [B, M_pts] inputs; got '
+                    f'{tuple(p.shape)} / {tuple(t.shape)}.')
+            if p.shape != t.shape:
+                raise ValueError(
+                    f'MaskedPearsonLoss: shape mismatch {tuple(p.shape)} vs '
+                    f'{tuple(t.shape)}.')
+            zero = p.new_zeros(())
+            if p.shape[-1] < 2:
+                # a single sample cannot have a correlation (§2.2.2)
+                return zero
 
-        pc = p - p.mean(dim=-1, keepdim=True)
-        tc = t - t.mean(dim=-1, keepdim=True)
-        numerator = (pc * tc).sum(dim=-1)
-        # eps INSIDE each root: a flat prediction gives sqrt(eps), not 0
-        denominator = (torch.sqrt((pc * pc).sum(dim=-1) + self.eps)
-                       * torch.sqrt((tc * tc).sum(dim=-1) + self.eps))
-        r = numerator / denominator
+            pc = p - p.mean(dim=-1, keepdim=True)
+            tc = t - t.mean(dim=-1, keepdim=True)
+            numerator = (pc * tc).sum(dim=-1)
+            # eps INSIDE each root: a flat prediction gives sqrt(eps), not 0
+            denominator = (torch.sqrt((pc * pc).sum(dim=-1) + self.eps)
+                           * torch.sqrt((tc * tc).sum(dim=-1) + self.eps))
+            r = numerator / denominator
 
-        valid = (tc * tc).sum(dim=-1) > self.var_floor
-        if not bool(valid.any()):
-            return zero
-        loss = (1.0 - r[valid]).mean()
-        return loss
+            valid = (tc * tc).sum(dim=-1) > self.var_floor
+            if not bool(valid.any()):
+                return zero
+            loss = (1.0 - r[valid]).mean()
+            return loss
 
     def extra_repr(self) -> str:
         return f'eps={self.eps:g}, var_floor={self.var_floor:g}'
@@ -213,34 +214,35 @@ class BandLimitedSpectralLoss(nn.Module):
     def forward(self, pred_full: torch.Tensor,
                 target_full: torch.Tensor) -> torch.Tensor:
         """``[B, L]`` spliced prediction and target (both already FP32-cast)."""
-        p = pred_full.float()
-        t = target_full.float()
-        if p.dim() != 2 or p.shape != t.shape:
-            raise ValueError(
-                f'BandLimitedSpectralLoss: expected matching [B, L] inputs; '
-                f'got {tuple(p.shape)} / {tuple(t.shape)}.')
-        zero = p.new_zeros(())
+        with torch.autocast(device_type=pred_full.device.type, enabled=False):
+            p = pred_full.float()
+            t = target_full.float()
+            if p.dim() != 2 or p.shape != t.shape:
+                raise ValueError(
+                    f'BandLimitedSpectralLoss: expected matching [B, L] inputs; '
+                    f'got {tuple(p.shape)} / {tuple(t.shape)}.')
+            zero = p.new_zeros(())
 
-        # DC removal BEFORE windowing, else the DC lobe leaks into the lowest
-        # respiratory bins (§2.2.3 step 1)
-        p = p - p.mean(dim=-1, keepdim=True)
-        t = t - t.mean(dim=-1, keepdim=True)
-        w = self.window.to(device=p.device, dtype=p.dtype)
-        p_spec = torch.fft.rfft(p * w, n=self.n_fft_resolved)
-        t_spec = torch.fft.rfft(t * w, n=self.n_fft_resolved)
-        p_pow = p_spec.real ** 2 + p_spec.imag ** 2
-        t_pow = t_spec.real ** 2 + t_spec.imag ** 2
-        p_pow = p_pow.index_select(-1, self.band_bins.to(p.device))
-        t_pow = t_pow.index_select(-1, self.band_bins.to(p.device))
+            # DC removal BEFORE windowing, else the DC lobe leaks into the lowest
+            # respiratory bins (§2.2.3 step 1)
+            p = p - p.mean(dim=-1, keepdim=True)
+            t = t - t.mean(dim=-1, keepdim=True)
+            w = self.window.to(device=p.device, dtype=p.dtype)
+            p_spec = torch.fft.rfft(p * w, n=self.n_fft_resolved)
+            t_spec = torch.fft.rfft(t * w, n=self.n_fft_resolved)
+            p_pow = p_spec.real ** 2 + p_spec.imag ** 2
+            t_pow = t_spec.real ** 2 + t_spec.imag ** 2
+            p_pow = p_pow.index_select(-1, self.band_bins.to(p.device))
+            t_pow = t_pow.index_select(-1, self.band_bins.to(p.device))
 
-        t_energy = t_pow.sum(dim=-1)
-        valid = t_energy > self.energy_floor
-        if not bool(valid.any()):
-            return zero
-        p_dist = p_pow / (p_pow.sum(dim=-1, keepdim=True) + self.eps)
-        t_dist = t_pow / (t_energy.unsqueeze(-1) + self.eps)
-        loss = (p_dist - t_dist).abs().sum(dim=-1)
-        return loss[valid].mean()
+            t_energy = t_pow.sum(dim=-1)
+            valid = t_energy > self.energy_floor
+            if not bool(valid.any()):
+                return zero
+            p_dist = p_pow / (p_pow.sum(dim=-1, keepdim=True) + self.eps)
+            t_dist = t_pow / (t_energy.unsqueeze(-1) + self.eps)
+            loss = (p_dist - t_dist).abs().sum(dim=-1)
+            return loss[valid].mean()
 
     def extra_repr(self) -> str:
         return (f'fs={self.fs:g}, L={self.seq_len}, n_fft={self.n_fft_resolved}, '
@@ -317,38 +319,38 @@ class CompositeRespLoss(nn.Module):
         :returns: ``{'total', 'mse', 'pearson', 'spectral'}``; ``mse`` is the
             UNWEIGHTED caller value, the other two are unweighted terms.
         """
-        zero = mse_term.new_zeros(())
-        if int(n_masked) == 0:
-            return {'total': zero, 'mse': zero, 'pearson': zero,
-                    'spectral': zero}
+        with torch.autocast(device_type=mse_term.device.type, enabled=False):
+            mse = mse_term.float()
+            zero = mse.new_zeros(())
+            if int(n_masked) == 0:
+                return {'total': zero, 'mse': zero, 'pearson': zero,
+                        'spectral': zero}
 
-        mse = mse_term
+            if self.pearson is None:
+                pearson = zero
+            else:
+                if pred_masked is None or target_masked is None:
+                    raise ValueError(
+                        'CompositeRespLoss: pearson_weight > 0 needs the masked '
+                        'prediction/target tensors ([B, n_masked, k]).')
+                pearson = self.pearson(
+                    pred_masked.reshape(pred_masked.shape[0], -1),
+                    target_masked.reshape(target_masked.shape[0], -1))
 
-        if self.pearson is None:
-            pearson = zero
-        else:
-            if pred_masked is None or target_masked is None:
-                raise ValueError(
-                    'CompositeRespLoss: pearson_weight > 0 needs the masked '
-                    'prediction/target tensors ([B, n_masked, k]).')
-            pearson = self.pearson(
-                pred_masked.reshape(pred_masked.shape[0], -1),
-                target_masked.reshape(target_masked.shape[0], -1))
+            if self.spectral is None:
+                spectral = zero
+            else:
+                if pred_full is None or target_full is None:
+                    raise ValueError(
+                        'CompositeRespLoss: spectral_weight > 0 needs the spliced '
+                        '[B, L] prediction and the full [B, L] target.')
+                spectral = self.spectral(pred_full, target_full)
 
-        if self.spectral is None:
-            spectral = zero
-        else:
-            if pred_full is None or target_full is None:
-                raise ValueError(
-                    'CompositeRespLoss: spectral_weight > 0 needs the spliced '
-                    '[B, L] prediction and the full [B, L] target.')
-            spectral = self.spectral(pred_full, target_full)
-
-        total = (self.mse_weight * mse
-                 + self.pearson_weight * pearson
-                 + self.spectral_weight * spectral)
-        return {'total': total, 'mse': mse, 'pearson': pearson,
-                'spectral': spectral}
+            total = (self.mse_weight * mse
+                     + self.pearson_weight * pearson
+                     + self.spectral_weight * spectral)
+            return {'total': total, 'mse': mse, 'pearson': pearson,
+                    'spectral': spectral}
 
     def extra_repr(self) -> str:
         return (f'alpha={self.mse_weight:g}, beta={self.pearson_weight:g}, '

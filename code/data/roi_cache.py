@@ -43,11 +43,14 @@ Shard contents (``np.savez``):
                  from, so the shard is self-verifying without ``IRFeatures``
 * ``session`` / ``video`` / ``n_frames`` -- provenance
 """
+from dataclasses import dataclass
 import hashlib
 import json
 import os
+import struct
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -706,6 +709,85 @@ def write_skip(root: Path, session: str, reason: str) -> Path:
         json.dump({'session': session, 'reason': reason}, fh, indent=2)
     os.replace(tmp, path)
     return path
+
+
+@dataclass(frozen=True)
+class ShardIndex:
+    """Lightweight metadata for zero-copy frame slicing out of an ``.npz`` shard.
+
+    Uncompressed ``np.savez`` shards (``ZIP_STORED``, the repository default)
+    store ``frames.npy`` as a contiguous raw byte stream inside the archive.
+    Recording the exact ``data_offset``, ``shape`` and ``dtype`` once lets the
+    loader ``np.memmap`` and slice ONLY a clip's frames without reading the
+    entire 66–208 MB session shard on every shuffled clip. Compressed shards
+    (``compressed=True``) fall back transparently to :func:`read_shard`.
+    """
+    path: str
+    box: Tuple[int, int, int, int]
+    session: str
+    video: str
+    n_frames: int
+    shape: Tuple[int, ...]
+    dtype: np.dtype
+    data_offset: int
+    compressed: bool
+
+
+def inspect_shard(path) -> ShardIndex:
+    """Read shard metadata + ``frames.npy`` byte offset WITHOUT loading pixels."""
+    p = str(path)
+    with zipfile.ZipFile(p, 'r') as zf:
+        def _small(name: str):
+            with zf.open(name) as mf:
+                return np.lib.format.read_array(mf, allow_pickle=False)
+
+        box = tuple(int(v) for v in _small('box.npy'))
+        n_frames = int(_small('n_frames.npy'))
+        session = str(_small('session.npy'))
+        video = str(_small('video.npy'))
+        info = zf.getinfo('frames.npy')
+        compress_type = info.compress_type
+        header_offset = info.header_offset
+
+    if compress_type == zipfile.ZIP_STORED:
+        file_size = os.path.getsize(p)
+        with open(p, 'rb') as fh:
+            fh.seek(header_offset)
+            lhdr = fh.read(30)
+            if len(lhdr) == 30 and lhdr[:4] == b'PK\x03\x04':
+                fn_len, ex_len = struct.unpack('<HH', lhdr[26:30])
+                fh.seek(header_offset + 30 + fn_len + ex_len)
+                ver = np.lib.format.read_magic(fh)
+                if ver == (1, 0):
+                    shape, fortran, dtype = np.lib.format.read_array_header_1_0(fh)
+                elif ver == (2, 0):
+                    shape, fortran, dtype = np.lib.format.read_array_header_2_0(fh)
+                else:
+                    shape, fortran, dtype = (), True, np.dtype(np.uint8)
+                data_offset = fh.tell()
+                nbytes = int(np.prod(shape)) * int(dtype.itemsize) if shape else -1
+                if (not fortran and len(shape) == 4
+                        and data_offset >= 0
+                        and data_offset + nbytes <= file_size):
+                    return ShardIndex(
+                        path=p, box=box, session=session, video=video,
+                        n_frames=n_frames, shape=tuple(int(d) for d in shape),
+                        dtype=np.dtype(dtype), data_offset=int(data_offset),
+                        compressed=False)
+
+    return ShardIndex(
+        path=p, box=box, session=session, video=video,
+        n_frames=n_frames, shape=(), dtype=np.dtype(np.uint8),
+        data_offset=-1, compressed=True)
+
+
+def open_frames_memmap(index: ShardIndex) -> np.memmap:
+    """Open a read-only ``np.memmap`` over ``frames`` inside an uncompressed ``.npz``."""
+    if index.compressed or index.data_offset < 0:
+        raise ValueError(
+            f'roi_cache: cannot memmap compressed shard {index.path}')
+    return np.memmap(index.path, dtype=index.dtype, mode='r',
+                     offset=index.data_offset, shape=index.shape)
 
 
 def read_shard(path) -> Dict:
