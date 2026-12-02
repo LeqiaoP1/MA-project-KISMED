@@ -52,6 +52,14 @@ Because `K_resp = 0` draws no respiration placement seed, ADR-017 and ADR-008 ca
 | **`TIR-900` (full frame)** | `Var(ŷ)` | `0.5217` | `0.6518` | **`−0.1053 [−0.1318, −0.0961]`** | **Amplitude shrinkage** (matches `−0.0988` drop in rolled control) |
 | **`TIR-900` (full frame)** | `peak_err_bpm` | `3.66 bpm` | `3.66 bpm` | `0.00 bpm [0.00, 0.00]` | **Unchanged** (still > 3.0 bpm failure band) |
 | **Mode-1 `TIR-200`** | `r_masked` | `+0.3299` | `+0.3256` | **`−0.0283 [−0.0501, −0.0113]`** (43.7% clip wins) | **Slightly worse** (passes G3 marginal floor, fails paired check) |
+| **`TIR-900-rolled` (control)** | `r_masked` | `+0.1044` | `+0.0823` | `−0.0062 [−0.0485, +0.0368]` (47.7% clip wins) | **Content control** (collapse vs. `TIR-900` confirms genuine TIR-driven sensing in both arms) |
+
+### Is cross-modal learning still evident in virtual sensing (`K_resp = 0`)?
+
+**Yes in absolute terms, but with no extra gain over `scattered`:**
+
+- **Absolute cross-modal sensing is clearly present:** When `resp` is 100% hidden (`K_resp = 0`), the ADR-017 model clearly predicts respiration from TIR video alone — Mode-1 `TIR-200` reaches subject-median `r_masked = +0.3299 [+0.1964, +0.3850]` (`Var(ŷ) = 0.4861`, `4.81 bpm`) and full-frame `TIR-900` reaches `+0.4601 [+0.3248, +0.5436]` (`Var(ŷ) = 0.5217`, `3.66 bpm`). Rolling the TIR frames (`TIR-900-rolled`) collapses correlation to **`+0.1044 [+0.0459, +0.1285]`**, confirming that virtual-sensing predictions are genuinely driven by TIR content rather than a waveform prior or boundary artifact.
+- **Why `masked_span` adds no extra virtual-sensing gain over ADR-008:** On Mode-1 virtual-sensing training steps (`K_resp = 0`, 50% of Phase II), 100% of `resp` tokens are already masked in *both* arms — `physio_placement` is never invoked (ADR-017 R4/I4). Cross-modal learning is therefore already strictly enforced on Mode-1 steps regardless of placement. Replacing `scattered` with `masked_span` eliminates the local-interpolation shortcut *within Mode-2 inpainting* (Gate G2), but that additional Mode-2 pressure does not carry over into higher zero-shot Mode-1 (`TIR-200`) or full-frame (`TIR-900`) correlation beyond what ADR-008's Mode-1 steps and Mode-2 InfoNCE already provide.
 
 ### Why did the marginal `TIR-900` median look `+0.078` higher when the paired test is a tie?
 
