@@ -398,6 +398,9 @@ def test_g9_probe_is_emitted_only_on_probe_steps():
             assert d['grad_norm_resp'] is not None and d['grad_norm_resp'] > 0
             assert d['grad_ratio_resp_to_tir'] > 0
             assert math.isfinite(d['grad_ratio_resp_to_tir'])
+            assert 'grad_cos_resp_tir' in d
+            assert math.isfinite(d['grad_cos_resp_tir'])
+            assert -1.0 <= d['grad_cos_resp_tir'] <= 1.0
 
 
 def test_g9_probe_never_touches_parameter_grads():
@@ -436,9 +439,40 @@ def test_g9_probe_value_matches_a_reference_dz_slice():
         hook.remove()
     z = captured['z']
     # Mode 2 keeps 70 visual tokens, and `tir` is the first stream in `z`
-    ref = float(torch.autograd.grad(
-        out['losses']['tir'], z, retain_graph=True)[0][:, :70].norm(2))
-    assert abs(out['diagnostics']['grad_norm_tir'] - ref) < 1e-5 * max(1.0, ref)
+    g_tir = torch.autograd.grad(
+        out['losses']['tir'], z, retain_graph=True)[0][:, :70].float()
+    g_resp = torch.autograd.grad(
+        out['losses']['resp'], z, retain_graph=True)[0][:, :70].float()
+    ref_tir = float(g_tir.norm(2))
+    ref_resp = float(g_resp.norm(2))
+    ref_cos = float((g_resp * g_tir).sum()) / (ref_resp * ref_tir)
+    assert abs(out['diagnostics']['grad_norm_tir'] - ref_tir) < 1e-5 * max(1.0, ref_tir)
+    assert abs(out['diagnostics']['grad_norm_resp'] - ref_resp) < 1e-5 * max(1.0, ref_resp)
+    assert abs(out['diagnostics']['grad_cos_resp_tir'] - ref_cos) < 1e-5
+
+
+def test_g9_grad_cos_is_weight_invariant_and_zero_guarded():
+    """Cosine similarity is invariant to positive lambda_resp and omits 0/0."""
+    m = adr008_model(resp_loss_pearson_weight=2.0,
+                     resp_loss_spectral_weight=1.0, grad_balance_freq=1,
+                     signal_weight=1.0)
+    x, plan = _batch(m), _plan(m, 2)
+    gen = lambda: torch.Generator().manual_seed(77)
+
+    out1 = m(x, plan=plan, step=0, placement_generator=gen())
+    m.loss_weights['resp'] = 5.0
+    out5 = m(x, plan=plan, step=0, placement_generator=gen())
+
+    assert abs(out5['diagnostics']['grad_ratio_resp_to_tir']
+               - 5.0 * out1['diagnostics']['grad_ratio_resp_to_tir']) < 1e-4
+    assert abs(out5['diagnostics']['grad_cos_resp_tir']
+               - out1['diagnostics']['grad_cos_resp_tir']) < 1e-5
+
+    # Zero-norm signal gradient must omit `grad_cos_resp_tir` rather than NaN.
+    m.loss_weights['resp'] = 0.0
+    out0 = m(x, plan=plan, step=0, placement_generator=gen())
+    assert out0['diagnostics']['grad_norm_resp'] == 0.0
+    assert 'grad_cos_resp_tir' not in out0['diagnostics']
 
 
 def test_g9_freq_zero_costs_nothing():

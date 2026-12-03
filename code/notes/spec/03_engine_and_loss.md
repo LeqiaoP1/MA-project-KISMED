@@ -192,11 +192,13 @@ All three terms are computed in FP32 regardless of autocast. Degenerate
 term (`weight == 0`) is neither evaluated nor constructed.
 
 **Gradient-balance diagnostic** (`--grad_balance_freq`): every `freq` GLOBAL
-steps, `||d(losses[visual])/dz||_2` and `||d(losses[signal])/dz||_2` are taken
-with a non-destructive `torch.autograd.grad(term, z, retain_graph=True)` and
-sliced to the visual rows; the ratio is emitted as `grad_ratio_resp_to_tir`.
-Differentiating w.r.t. a slice of `z` raises, so the FULL `z` is differentiated
-and the GRADIENT is sliced.
+steps, `d(losses[visual])/dz` and `d(losses[signal])/dz` are taken with a
+non-destructive `torch.autograd.grad(term, z, retain_graph=True)` and sliced
+to the visual rows. From those two slices the probe emits their L2 norms
+(`grad_norm_tir`, `grad_norm_resp`), their magnitude ratio
+(`grad_ratio_resp_to_tir`), and their cosine similarity (`grad_cos_resp_tir`,
+in `[-1, 1]`, guarded against zero norms). Differentiating w.r.t. a slice of
+`z` raises, so the FULL `z` is differentiated and the GRADIENT is sliced.
 
 **`target_s` is masked-only for VISUAL streams** (`MultiModalMAE._targets(x,
 stream, mask)`, `design/ADR-013-visual-clip-and-masked-cube-normalization.md`): a masked cube is

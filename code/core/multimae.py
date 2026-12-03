@@ -1259,14 +1259,19 @@ class MultiModalMAE(nn.Module):
                 and self.grad_balance_freq > 0 and step is not None
                 and int(step) % self.grad_balance_freq == 0):
             _vis = self.visual[0]
-            n_tir = self._dz_norm(losses[_vis], z, offsets[_vis],
-                                  int(plan.kept_tokens[_vis]))
-            n_resp = self._dz_norm(losses[self.signal[0]], z, offsets[_vis],
-                                   int(plan.kept_tokens[_vis]))
+            o_vis = offsets[_vis]
+            k_vis = int(plan.kept_tokens[_vis])
+            g_tir = self._dz_slice(losses[_vis], z, o_vis, k_vis)
+            g_resp = self._dz_slice(losses[self.signal[0]], z, o_vis, k_vis)
+            n_tir = float(g_tir.norm(2)) if g_tir is not None else None
+            n_resp = float(g_resp.norm(2)) if g_resp is not None else None
             diagnostics = {'grad_norm_tir': n_tir,
                            'grad_norm_resp': n_resp}
             if n_tir is not None and n_resp is not None and n_tir > 0.0:
                 diagnostics['grad_ratio_resp_to_tir'] = n_resp / n_tir
+                if n_resp > 0.0:
+                    cos = float((g_resp * g_tir).sum()) / (n_resp * n_tir)
+                    diagnostics['grad_cos_resp_tir'] = max(-1.0, min(1.0, cos))
         out = {'loss': total, 'losses': losses, 'losses_mse': losses_mse,
                'masks': masks, 'preds': preds,
                 # STEP diagnostics (counts are batch-uniform, so they are a
@@ -1329,8 +1334,8 @@ class MultiModalMAE(nn.Module):
         return out
 
     @staticmethod
-    def _dz_norm(term, z, offset: int, count: int):
-        """``|| d(term)/dz ||_2`` over ONE stream's rows, or ``None``.
+    def _dz_slice(term, z, offset: int, count: int):
+        """Detached FP32 ``d(term)/dz`` over ONE stream's rows, or ``None``.
 
         ADR-008 §2.7's gradient-balance probe. It differentiates w.r.t. the
         WHOLE ``z`` and then slices the **gradient**: ``z[:, o:o+k]`` is a fresh
@@ -1349,7 +1354,13 @@ class MultiModalMAE(nn.Module):
                                    create_graph=False, allow_unused=True)[0]
         if grad is None:
             return None
-        return float(grad[:, offset:offset + count].detach().float().norm(2))
+        return grad[:, offset:offset + count].detach().float()
+
+    @classmethod
+    def _dz_norm(cls, term, z, offset: int, count: int):
+        """``|| d(term)/dz ||_2`` over ONE stream's rows, or ``None``."""
+        sl = cls._dz_slice(term, z, offset, count)
+        return float(sl.norm(2)) if sl is not None else None
 
 
 # --------------------------------------------------------------------------- #
