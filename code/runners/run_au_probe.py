@@ -142,6 +142,12 @@ def main(args):
 
     from models.pretrained import resolve_encoder_weights
     ckpt = resolve_encoder_weights(args.finetune, require=True)
+    # ADR-019 I8: refuse an ADR-019 sweep checkpoint (development-only).
+    from protocol import ProtocolError, assert_not_adr019_downstream
+    try:
+        assert_not_adr019_downstream(ckpt, label='--finetune')
+    except ProtocolError as exc:
+        raise SystemExit(f'[au_probe] {exc}') from None
     load_au_probe_weights(model, ckpt)
     print(f'[au_probe] encoder init from {ckpt}')
     if args.probe == 'linear':

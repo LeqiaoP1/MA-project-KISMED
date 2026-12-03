@@ -61,7 +61,7 @@ import numpy as np                                      # noqa: E402
 import torch                                            # noqa: E402
 from core.mask_placement import validate_physio_placement  # noqa: E402
 from core.multimae import build_pretraining_model        # noqa: E402
-from runners.run_visualize_pretrain import _held_out_subjects  # noqa: E402
+from runners.run_visualize_pretrain import _held_out_subjects  # noqa: E402,F401
 
 
 #: ADR-017 no-video floor predictors scored when ``--interp_baseline`` is set.
@@ -82,9 +82,18 @@ def get_args(argv=None):
                    help='optional: build the dataset (and thus the CLIP SET) '
                         'from THIS checkpoint\'s args instead. Use it to make '
                         'two different checkpoints score identical clips.')
-    p.add_argument('--split', default='test', choices=('test', 'corpus'),
+    p.add_argument('--split', default='test', choices=('val', 'test', 'corpus'),
                    help="'test' (default) = the weight checkpoint's held-out "
-                        'fold subjects')
+                        "fold subjects; 'val' = the ADR-019 repeat's "
+                        "validation subjects (the only legal split inside a "
+                        'sweep); \'corpus\' = every subject (diagnostic only, '
+                        'never a protocol result)')
+    p.add_argument('--repeat', default=None, type=int,
+                   help='optional cross-check: the repeat index derived from '
+                        'the checkpoint path must be this one (ADR-019 I4)')
+    p.add_argument('--arm_name', default=None, type=str,
+                   help='optional cross-check: the arm name derived from the '
+                        'checkpoint path must be this one')
     p.add_argument('--partition', default='',
                    help='the fold partition record (<exp_root>/fold<k>/'
                         'partition.json); default: discovered above the '
@@ -467,12 +476,31 @@ def pin_masking(model, a):
     return plan, caption
 
 
-def build_eval_dataset(data_cargs, a, held: Optional[set]):
-    """The held-out clip pool, built from ``data_cargs`` (never mutated).
+def build_eval_dataset(data_cargs, a, held: Optional[set],
+                       wanted: Optional[set] = None):
+    """``(dataset, indices)`` of the evaluation pool (2-tuple contract).
+
+    Kept for the figure scripts and the masking-baseline probe; use
+    :func:`build_eval_dataset_with_coverage` when the pre-filter scorable
+    subject set is needed (ADR-019 I6).
+    """
+    ds, idx, _scorable = build_eval_dataset_with_coverage(
+        data_cargs, a, held, wanted=wanted)
+    return ds, idx
+
+
+def build_eval_dataset_with_coverage(data_cargs, a, held: Optional[set],
+                                     wanted: Optional[set] = None):
+    """``(dataset, indices, scorable_subjects)`` of the evaluation pool.
 
     Uses the corpus-wide DIAGNOSTIC view: this probe selects clips by subject
     afterwards and produces no pooled number (see
     ``data.datasets.build_pretraining_corpus_dataset``).
+
+    ``scorable_subjects`` is computed **before** ``--max_clips`` narrowing: it
+    is the clip-surviving part of the evaluated role
+    ($V_r^{\\text{scorable}} = V_r \\cap U_{\\text{clip-surviving}}$), which is
+    what the ADR-019 aggregator compares across arms (I6).
     """
     import copy
 
@@ -487,11 +515,19 @@ def build_eval_dataset(data_cargs, a, held: Optional[set]):
     if not idx:
         raise SystemExit('[eval] no clip belongs to the evaluation set -- check '
                          '--split / the fold manifest / the caches')
+    scorable = {str(ds.entries[i].get('subject', '')) for i in idx}
+    scorable.discard('')
+    if wanted is not None:
+        idx = [i for i in idx
+               if str(ds.entries[i].get('subject', '')) in wanted]
+        if not idx:
+            raise SystemExit('[eval] no clip belongs to --subjects in the '
+                             'evaluation set')
     if a.max_clips and len(idx) > a.max_clips:
         g = torch.Generator().manual_seed(a.seed)
         order = torch.randperm(len(idx), generator=g).tolist()
         idx = [idx[k] for k in sorted(order[:a.max_clips])]
-    return ds, idx
+    return ds, idx, scorable
 
 
 # --------------------------------------------------------------------------- #
@@ -704,20 +740,42 @@ def main(argv=None):
     a = get_args(argv)
     dev = torch.device(a.device if (a.device != 'cuda' or
                                     torch.cuda.is_available()) else 'cpu')
-    ckpt = load_checkpoint(a.checkpoint)
-    cargs = ckpt['args']
-    label = a.label or os.path.basename(os.path.dirname(
-        os.path.dirname(os.path.abspath(a.checkpoint))))
+    from protocol import (ProtocolError, assert_role_allowed_under_repeats,
+                          discover_partition_path, find_repeats_manifest,
+                          load_plan_checked, load_repeats_manifest,
+                          parse_repeat_arm_from_path,
+                          verify_checkpoint_partition)
+    run_dir = os.path.dirname(os.path.dirname(os.path.abspath(a.checkpoint)))
+    # ADR-019 (I1): check checkpoint AND explicit partition for a governing
+    # sweep manifest BEFORE loading weights or data, so --split test/corpus
+    # can never bypass the gate even when --partition is omitted.
+    try:
+        manifest_path = (
+            find_repeats_manifest(os.path.dirname(os.path.abspath(a.partition)))
+            if a.partition else None
+        ) or find_repeats_manifest(a.checkpoint)
+        if manifest_path:
+            assert_role_allowed_under_repeats(manifest_path, a.split)
+    except ProtocolError as exc:
+        raise SystemExit(f'[eval] {exc}') from None
 
     if not a.partition:
         # Stages write <exp_root>/fold<k>/partition.json and the run dirs under
-        # it, so the record sits one level above <run_dir>.
-        run_dir = os.path.dirname(os.path.dirname(os.path.abspath(a.checkpoint)))
-        for cand in (os.path.join(os.path.dirname(run_dir), 'partition.json'),
-                     os.path.join(run_dir, 'partition.json')):
-            if os.path.isfile(cand):
-                a.partition = cand
-                break
+        # it; a sweep keeps the repeat record at <exp_root>/fold<k>/repeat<r>/.
+        try:
+            a.partition = discover_partition_path(run_dir)
+        except ProtocolError as exc:
+            if 'BOTH ' in str(exc) or manifest_path is not None:
+                raise SystemExit(f'[eval] {exc}') from None
+            for cand in (os.path.join(os.path.dirname(run_dir), 'partition.json'),
+                         os.path.join(run_dir, 'partition.json')):
+                if os.path.isfile(cand):
+                    a.partition = cand
+                    break
+
+    ckpt = load_checkpoint(a.checkpoint)
+    cargs = ckpt['args']
+    label = a.label or os.path.basename(run_dir)
 
     model = build_model(ckpt, dev)
     plan, caption = pin_masking(model, a)
@@ -744,11 +802,54 @@ def main(argv=None):
         print(f'[eval] dataset   : from {a.data_checkpoint} '
               f'(data_set={getattr(data_cargs, "data_set", "?")})')
     held = None
-    if a.split == 'test':
-        held, train, src = _held_out_subjects(cargs, a.partition)
-        print(f'[eval] split     : test -> fold {getattr(cargs, "fold", 0)}/'
-              f'{getattr(cargs, "n_folds", 1)}, {len(held)} held-out subject(s) '
-              f'({src}), {len(train)} train')
+    wanted: Optional[set] = None
+    plan_used = None
+    train_subjects: set = set()
+    manifest = None
+    repeat_mode = False
+    arm_name = None
+    repeat_idx = None
+    if not manifest_path and a.partition:
+        try:
+            manifest_path = find_repeats_manifest(
+                os.path.dirname(os.path.abspath(a.partition)))
+        except ProtocolError as exc:
+            raise SystemExit(f'[eval] {exc}') from None
+    if manifest_path:
+        # ADR-019 (I1/I3/I4): the sweep manifest governs this probe.
+        try:
+            manifest = load_repeats_manifest(manifest_path)
+            assert_role_allowed_under_repeats(manifest_path, a.split)
+            arm_name, repeat_idx = parse_repeat_arm_from_path(
+                a.checkpoint, manifest_path)
+        except ProtocolError as exc:
+            raise SystemExit(f'[eval] {exc}') from None
+        repeat_mode = True
+        if a.repeat is not None and int(a.repeat) != int(repeat_idx):
+            raise SystemExit(
+                f'[eval] --repeat {a.repeat} contradicts the checkpoint path, '
+                f'which belongs to repeat {repeat_idx} (ADR-019 I4).')
+        if a.arm_name and str(a.arm_name) != str(arm_name):
+            raise SystemExit(
+                f'[eval] --arm_name {a.arm_name!r} contradicts the checkpoint '
+                f'path, which belongs to arm {arm_name!r}.')
+    if a.split in ('val', 'test'):
+        if not a.partition:
+            raise SystemExit(
+                '[eval] no partition record found for this checkpoint; pass '
+                '--partition <exp_root>/fold<k>/[repeat<r>/]partition.json.')
+        try:
+            plan_used = load_plan_checked(a.partition, a.split)
+            verify_checkpoint_partition(cargs, plan_used,
+                                        strict_missing=repeat_mode)
+        except ProtocolError as exc:
+            raise SystemExit(f'[eval] {exc}') from None
+        held = set(plan_used.roles[a.split])
+        train_subjects = set(plan_used.roles['train'])
+        print(f'[eval] split     : {a.split} -> fold {plan_used.fold}/'
+              f'{plan_used.n_folds}, {len(held)} subject(s) '
+              f'(partition {os.path.basename(str(a.partition))}, digest '
+              f'{plan_used.digest[:12]}), {len(train_subjects)} train')
     if str(a.subjects or '').strip():
         wanted = {x.strip() for x in str(a.subjects).split(',') if x.strip()}
         if held is not None:
@@ -756,12 +857,21 @@ def main(argv=None):
             if outside:
                 raise SystemExit(
                     f'[eval] --subjects names {sorted(outside)}, which is not in '
-                    f'the evaluated role ({len(held)} held-out subject(s)). The '
-                    f'test block is subject-disjoint (ADR-001 I2); scoring a '
-                    f'train subject here would not be a held-out probe.')
-        held = wanted
+                    f'the evaluated role ({len(held)} {a.split} subject(s)). The '
+                    f'roles are subject-disjoint (ADR-001 I2); scoring a train '
+                    f'subject here would not be a held-out probe.')
         print(f'[eval] subjects  : {len(wanted)} -> {", ".join(sorted(wanted))}')
-    ds, idx = build_eval_dataset(data_cargs, a, held)
+    ds, idx, scorable_val_subjects = build_eval_dataset_with_coverage(
+        data_cargs, a, held, wanted=wanted or None)
+    scored_val_subjects = {str(ds.entries[i].get('subject', '')) for i in idx}
+    scored_val_subjects.discard('')
+    unscored_val_subjects = (sorted(held - scorable_val_subjects)
+                             if held is not None else [])
+    subset_applied = bool(
+        wanted or int(a.max_clips or 0) > 0
+        or getattr(data_cargs, 'max_sessions', None)
+        or getattr(data_cargs, 'max_entries', None)
+        or getattr(data_cargs, 'max_clips', None))
     # ADR-008 §3.2 (opt-in): variance retention + spectral peak error.
     pretext = None
     if a.pretext_metrics:
@@ -894,20 +1004,85 @@ def main(argv=None):
                   f'(ADR-008 §3.2: >3.0 bpm fails, <=1.5 is the target)')
     print('=' * 68)
 
+    # ADR-019 I8: inside a sweep every probe report belongs to one arm and one
+    # repeat, so an omitted --out is routed there and an explicit one must lie
+    # inside that directory.
+    if repeat_mode:
+        from protocol import (ProtocolError, assert_output_dir_contained,
+                              repeat_arm_stage2_dir)
+        exp_root = os.path.dirname(os.path.dirname(os.path.dirname(
+            os.path.realpath(str(a.partition)))))
+        try:
+            stage2_dir = repeat_arm_stage2_dir(exp_root, manifest['fold'],
+                                               arm_name, repeat_idx)
+            if str(a.out or '').strip():
+                a.out = assert_output_dir_contained(a.out, stage2_dir,
+                                                    label='--out')
+            else:
+                a.out = os.path.join(stage2_dir, 'recon_val.json')
+        except ProtocolError as exc:
+            raise SystemExit(f'[eval] {exc}') from None
+        print(f'[eval] repeat    : {repeat_idx}, arm {arm_name!r} '
+              f'(sweep {os.path.basename(manifest_path)})')
+
     if a.out:
+        report = {'label': label, 'checkpoint': a.checkpoint,
+                  'data_checkpoint': a.data_checkpoint,
+                  'split': a.split, 'fold': getattr(cargs, 'fold', None),
+                  'masking': caption, 'repeats': a.repeats,
+                  'ablation': ({**probe, 'resolved_shift': used_shift}
+                               if probe is not None else None),
+                  'n_clips': len(per_clip),
+                  'n_sessions': len(sessions),
+                  'n_subjects': len(subjects),
+                  'summary': summary,
+                  'subject_aggregate': by_subject,
+                  'per_clip': per_clip}
+        if plan_used is not None:
+            # ADR-019 §2.1 aggregator contract: identity, evaluation settings
+            # and the three subject sets the parity checks compare.
+            per_subject: Dict[str, Dict[str, float]] = {}
+            for row in by_subject.get('per_subject', []):
+                subj = str(row.get('subject', ''))
+                if not subj:
+                    continue
+                per_subject[subj] = {
+                    key[len('median_'):]: float(value)
+                    for key, value in row.items()
+                    if key.startswith('median_')
+                    and isinstance(value, (int, float))
+                    and not isinstance(value, bool)}
+            report.update({
+                'partition_digest': plan_used.digest,
+                'checkpoint_partition_digest': getattr(
+                    cargs, 'partition_digest', None),
+                'repeat': repeat_idx,
+                'arm_name': arm_name,
+                'seed': int(a.seed),
+                'pretext_band': str(a.pretext_band),
+                'target_norm': getattr(data_cargs, 'target_norm', None),
+                'input_size': getattr(data_cargs, 'input_size', None),
+                'data_set': getattr(data_cargs, 'data_set', None),
+                'probe_subjects': str(a.subjects or ''),
+                'probe_max_clips': int(a.max_clips or 0),
+                'data_max_sessions': getattr(data_cargs, 'max_sessions', None),
+                'data_max_entries': getattr(data_cargs, 'max_entries', None),
+                'data_max_clips': getattr(data_cargs, 'max_clips', None),
+                'subset_applied': subset_applied,
+                'resp_probe': str(a.resp_probe),
+                'kept_resp': float(a.kept_resp),
+                'exempt_budget': bool(a.exempt_budget),
+                'pin_single_carrier': str(a.pin_single_carrier),
+                'streams': list(model.streams),
+                'scorable_val_subjects': sorted(scorable_val_subjects),
+                'scored_val_subjects': sorted(scored_val_subjects),
+                'unscored_val_subjects': unscored_val_subjects,
+                'val_scorable_count': len(scorable_val_subjects),
+                'per_subject': per_subject,
+            })
+        os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
         with open(a.out, 'w') as fh:
-            json.dump({'label': label, 'checkpoint': a.checkpoint,
-                       'data_checkpoint': a.data_checkpoint,
-                       'split': a.split, 'fold': getattr(cargs, 'fold', None),
-                       'masking': caption, 'repeats': a.repeats,
-                       'ablation': ({**probe, 'resolved_shift': used_shift}
-                                    if probe is not None else None),
-                       'n_clips': len(per_clip),
-                       'n_sessions': len(sessions),
-                       'n_subjects': len(subjects),
-                       'summary': summary,
-                       'subject_aggregate': by_subject,
-                       'per_clip': per_clip}, fh, indent=2)
+            json.dump(report, fh, indent=2)
         print(f'[eval] wrote {a.out}')
     return 0
 

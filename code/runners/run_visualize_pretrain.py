@@ -74,9 +74,12 @@ def get_args(argv=None):
     p.add_argument('--seed', default=0, type=int, help='RNG seed (sample choice + masks)')
     p.add_argument('--frame', default=-1, type=int,
                    help='which frame of the clip to show (default -1 = middle)')
-    p.add_argument('--split', default='test', choices=('test', 'corpus'),
+    p.add_argument('--split', default='test', choices=('val', 'test', 'corpus'),
                    help="'test' (default) = clips from the checkpoint fold's "
-                        'HELD-OUT subjects; \'corpus\' = any clip')
+                        "HELD-OUT subjects; 'val' = the ADR-019 repeat's "
+                        "validation subjects (refused inside a sweep for "
+                        "'test'/'corpus', and refused outside one because a "
+                        "sweep is what pins the repeat); 'corpus' = any clip")
     p.add_argument('--sessions', default='',
                    help='comma-separated session tags (<SUBJECT>_<TASK>, e.g. '
                         'F053_T3,M012_T1) drawn ONE clip each, in this order. '
@@ -317,18 +320,24 @@ def _pin_session_indices(pool, sessions, want, seed, starts=None):
     return picks
 
 
-def _held_out_subjects(cargs, partition_path=None):
-    """``(test, train, source)`` subject sets of the checkpoint's fold.
+def role_subjects(cargs, partition_path=None, role='test'):
+    """``(role, train, source)`` subject sets of the checkpoint's fold.
 
     AUTHORITATIVE SOURCE = the fold's write-once ``partition.json``, read with
-    :func:`protocol.load_plan`. Re-deriving the partition here is NOT a
+    :func:`protocol.load_plan_checked`. Re-deriving the partition here is NOT a
     fallback: the trainer partitions the *discovered usable* subject universe
     (139 on BP4D+), while the dataset entries hold the *clip-surviving*
     subjects (133). A different universe re-splits EVERY fold, so partitioning
     ``ds.entries`` gives the wrong held-out block -- measured: 15 of 27 "unseen"
     subjects were in the checkpoint's train list (ADR-001 I2).
+
+    Under an ADR-019 sweep (``I1``/``I4``) the role gate refuses ``test`` and
+    ``corpus``, and the checkpoint's ``partition_digest`` must equal the repeat
+    partition's digest, so a Repeat-0 checkpoint can never be visualized on
+    Repeat 1's validation subjects.
     """
-    from protocol import ProtocolError, load_plan
+    from protocol import (ProtocolError, find_repeats_manifest,
+                           load_plan_checked, verify_checkpoint_partition)
     if not partition_path or not os.path.isfile(str(partition_path)):
         raise SystemExit(
             '[viz] no partition record for this checkpoint. Pass '
@@ -337,11 +346,22 @@ def _held_out_subjects(cargs, partition_path=None):
             'different subject universe and therefore re-splits every fold '
             '(ADR-001 I2).')
     try:
-        plan = load_plan(str(partition_path))
+        plan = load_plan_checked(str(partition_path), role)
     except ProtocolError as exc:
         raise SystemExit(f'[viz] {exc}') from None
-    return (set(plan.roles['test']), set(plan.roles['train']),
+    in_repeat = find_repeats_manifest(
+        os.path.dirname(os.path.abspath(str(partition_path)))) is not None
+    try:
+        verify_checkpoint_partition(cargs, plan, strict_missing=in_repeat)
+    except ProtocolError as exc:
+        raise SystemExit(f'[viz] {exc}') from None
+    return (set(plan.roles[role]), set(plan.roles['train']),
             os.path.basename(str(partition_path)))
+
+
+def _held_out_subjects(cargs, partition_path=None):
+    """Backwards-compatible ``role='test'`` wrapper of :func:`role_subjects`."""
+    return role_subjects(cargs, partition_path, role='test')
 
 
 # --------------------------------------------------------------------------- #
@@ -360,13 +380,32 @@ def main(argv=None):
 
     dev = torch.device(args.device if (args.device != 'cuda'
                                        or torch.cuda.is_available()) else 'cpu')
+    from protocol import (ProtocolError, assert_role_allowed_under_repeats,
+                          discover_partition_path, find_repeats_manifest)
+    run_dir = os.path.dirname(os.path.dirname(os.path.abspath(args.checkpoint)))
+    # ADR-019 (I1): enforce the outer test lock BEFORE loading data, including
+    # when --split corpus is requested on a sweep checkpoint.
+    try:
+        manifest_path = (
+            find_repeats_manifest(os.path.dirname(os.path.abspath(args.partition)))
+            if args.partition else None
+        ) or find_repeats_manifest(args.checkpoint)
+        if manifest_path:
+            assert_role_allowed_under_repeats(manifest_path, args.split)
+    except ProtocolError as exc:
+        raise SystemExit(f'[viz] {exc}') from None
+
     if not args.partition:
-        run_dir = os.path.dirname(os.path.dirname(os.path.abspath(args.checkpoint)))
-        for cand in (os.path.join(os.path.dirname(run_dir), 'partition.json'),
-                     os.path.join(run_dir, 'partition.json')):
-            if os.path.isfile(cand):
-                args.partition = cand
-                break
+        try:
+            args.partition = discover_partition_path(run_dir)
+        except ProtocolError as exc:
+            if 'BOTH ' in str(exc) or manifest_path is not None:
+                raise SystemExit(f'[viz] {exc}') from None
+            for cand in (os.path.join(os.path.dirname(run_dir), 'partition.json'),
+                         os.path.join(run_dir, 'partition.json')):
+                if os.path.isfile(cand):
+                    args.partition = cand
+                    break
     ckpt = torch.load(args.checkpoint, map_location='cpu', weights_only=False)
     cargs = ckpt['args']
     print(f'[viz] checkpoint {args.checkpoint} (epoch {ckpt.get("epoch")})')
@@ -412,18 +451,22 @@ def main(argv=None):
             raise SystemExit('[viz] the dataset is empty -- check the caches/raw_root')
 
         pool = list(range(n))
-        if args.split == 'test':
-            held, train, src = _held_out_subjects(cargs, args.partition)
+        if args.split in ('val', 'test'):
+            held, train, src = role_subjects(cargs, args.partition,
+                                            role=args.split)
             pool = [i for i in pool
                     if str(ds.entries[i].get('subject', '')) in held]
-            print('[viz] --split test: fold {}/{} holds out {} subject(s) '
+            print('[viz] --split {}: fold {}/{} holds {} {} subject(s) '
                   '(list from {}); {} of {} clips come from them'.format(
-                      getattr(cargs, 'fold', 0), getattr(cargs, 'n_folds', 1),
-                      len(held), src, len(pool), n))
+                      args.split, getattr(cargs, 'fold', 0),
+                      getattr(cargs, 'n_folds', 1), len(held),
+                      'held-out' if args.split == 'test' else 'validation',
+                      src, len(pool), n))
             if not pool:
                 raise SystemExit(
-                    '[viz] no clip belongs to the fold test subjects -- rerun '
-                    'with --max_sessions 0 (the default) or check raw_root')
+                    f'[viz] no clip belongs to the fold {args.split} subjects '
+                    f'-- rerun with --max_sessions 0 (the default) or check '
+                    f'raw_root')
             overlap = held & train
             if overlap:
                 raise SystemExit(
@@ -431,9 +474,9 @@ def main(argv=None):
                     f'subject(s) are in the checkpoint train list '
                     f'(e.g. {sorted(overlap)[:3]})')
             found = {str(ds.entries[i].get('subject', '')) for i in pool}
-            print('[viz] verified: those clips come from {} held-out subject(s), '
+            print('[viz] verified: those clips come from {} {} subject(s), '
                   'none of them in the {}-subject train list'.format(
-                      len(found), len(train)))
+                      len(found), args.split, len(train)))
 
         if args.sessions:
             want = [t.strip() for t in args.sessions.split(',') if t.strip()]
@@ -556,7 +599,7 @@ def main(argv=None):
                                      os.path.dirname(args.checkpoint))))))
                  + '   [' + mask_caption + '; clips: fold {}/{} {} subjects]'.format(
                      getattr(cargs, 'fold', 0), getattr(cargs, 'n_folds', 1),
-                     'HELD-OUT' if args.split == 'test' and
+                     ('HELD-OUT' if args.split == 'test' else 'VALIDATION') if
                      args.source == 'dataset' else 'any'),
                  fontsize=12)
     # row labels

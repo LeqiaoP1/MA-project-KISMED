@@ -11,6 +11,8 @@ __all__ = [
     'K', 'ROLES', 'ROLE_SHARE', 'SHARE_TOLERANCE', 'MIN_EVAL_FREQ',
     'SPLIT_STRATEGIES', 'CRITERIA', 'SELECTION_RULES', 'DEFAULT_VAL_SEED',
     'SCHEMA_PARTITION', 'SCHEMA_EVAL', 'SCHEMA_SELECTION',
+    'DEV_REPEATS', 'DEFAULT_VAL_SEED_STRIDE', 'SCHEMA_REPEATS_MANIFEST',
+    'SCHEMA_REPEATS_COMPARISON', 'PROBE_METRIC_DIRECTIONS',
 ]
 
 #: ADR-001 section 2.1: the subject universe is divided into ``K`` blocks and
@@ -55,3 +57,32 @@ SELECTION_RULES: Tuple[str, ...] = ('fixed_epoch', 'best_val')
 SCHEMA_PARTITION: str = 'adr-001/partition/1'
 SCHEMA_EVAL: str = 'adr-001/eval/1'
 SCHEMA_SELECTION: str = 'adr-001/selection/1'
+
+#: ADR-019 section 2.1: number of independent validation draws inside one
+#: outer fold. Like ``K`` this is a thesis-level property: changing ``R``
+#: requires a new ADR, so it has no CLI flag behind it.
+DEV_REPEATS: int = 5
+
+#: ADR-019 section 2.1: deterministic spacing between repeat validation seeds.
+#: Must be ``>= K`` so ``s_val + r * S`` can never collide with ADR-001's
+#: ``val_seed + fold`` window.
+DEFAULT_VAL_SEED_STRIDE: int = 1000
+
+SCHEMA_REPEATS_MANIFEST: str = 'adr-019/repeats_manifest/1'
+SCHEMA_REPEATS_COMPARISON: str = 'adr-019/comparison/1'
+
+#: Default sign direction of the Stage-2 zero-shot probe metrics
+#: (``run_eval_recon.py``) and of ADR-008 section 3.2 Mode-1 diagnostics.
+#: A study declares its metric and direction in its pre-registered protocol;
+#: these defaults exist so ``--metric_direction auto`` can never silently
+#: maximise a loss or minimise a correlation. ``var_hat``/``peak_err_bpm`` are
+#: the ADR-008 section 3.2 diagnostics, the rest are reconstruction scores.
+PROBE_METRIC_DIRECTIONS: Dict[str, str] = {
+    'r_masked': 'higher',
+    'r_full': 'higher',
+    'var_hat': 'higher',
+    'mse': 'lower',
+    'mae': 'lower',
+    'rmse': 'lower',
+    'peak_err_bpm': 'lower',
+}

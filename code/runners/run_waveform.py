@@ -656,6 +656,21 @@ def get_args():
 def main(args):
     from utils import is_main_process, resolve_amp
 
+    # ADR-019 I8: refuse an ADR-019 development sweep root BEFORE
+    # load_or_create_plan can mint a fold-level partition.json inside it.
+    _exp_root = str(getattr(args, 'exp_root', '') or '').strip()
+    _fold = getattr(args, 'fold', None)
+    if _exp_root:
+        from protocol import ProtocolError, assert_not_adr019_downstream
+        _targets = [_exp_root]
+        if _fold is not None:
+            _targets.append(os.path.join(_exp_root, f'fold{int(_fold)}'))
+        try:
+            for _target in _targets:
+                assert_not_adr019_downstream(_target, label='--exp_root')
+        except ProtocolError as exc:
+            raise SystemExit(f'[stage3] {exc}') from None
+
     device = init_env(args)
     # The fold plan is needed BEFORE any checkpoint is inspected: the Stage-2
     # pairing guard compares partition digests, so a checkpoint from another
@@ -730,6 +745,16 @@ def main(args):
         if args.finetune:
             from models.pretrained import resolve_encoder_weights
             args.finetune = resolve_encoder_weights(args.finetune)
+            # ADR-019 I8: a sweep checkpoint is a development artifact and may
+            # only be fine-tuned after a clean ADR-001 re-training. Hub/spec
+            # strings were already resolved away above, so only local paths
+            # reach the guard.
+            from protocol import ProtocolError, assert_not_adr019_downstream
+            try:
+                assert_not_adr019_downstream(args.finetune,
+                                             label='--finetune')
+            except ProtocolError as exc:
+                raise SystemExit(f'[stage3] {exc}') from None
             _stage2 = load_stage2_encoder(model, args.finetune,
                                           target=args.target)
             # the ROI is the one input contract nothing else can check: same

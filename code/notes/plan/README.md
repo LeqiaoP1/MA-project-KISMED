@@ -58,6 +58,7 @@ Rules of thumb:
 | [`features/ADR-016-mixed-precision-and-ddp-accumulation-plan.md`](features/ADR-016-mixed-precision-and-ddp-accumulation-plan.md) | `design/ADR-016-mixed-precision-and-ddp-accumulation.md` |
 | [`features/ADR-017-masked-span-physio-placement-plan.md`](features/ADR-017-masked-span-physio-placement-plan.md) | `design/ADR-017-masked-span-physio-placement.md` |
 | [`features/ADR-018-stage2-validation-and-gradient-balance-metrics-plan.md`](features/ADR-018-stage2-validation-and-gradient-balance-metrics-plan.md) | `design/ADR-018-stage2-validation-and-gradient-balance-metrics.md` |
+| [`features/ADR-019-repeated-val-ablation-and-tuning-protocol-plan.md`](features/ADR-019-repeated-val-ablation-and-tuning-protocol-plan.md) | `design/ADR-019-repeated-val-ablation-and-tuning-protocol.md` |
 
 *(Foundational baselines `ADR-009`, `ADR-014`, and `ADR-015` were implemented prior to the
 feature-plan workflow and map directly to [`../spec/`](../spec/). Superseded feature plans for
