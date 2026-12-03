@@ -191,14 +191,18 @@ All three terms are computed in FP32 regardless of autocast. Degenerate
 (zero-variance / zero-energy) targets are EXCLUDED, not scored, and a disabled
 term (`weight == 0`) is neither evaluated nor constructed.
 
-**Gradient-balance diagnostic** (`--grad_balance_freq`): every `freq` GLOBAL
-steps, `d(losses[visual])/dz` and `d(losses[signal])/dz` are taken with a
-non-destructive `torch.autograd.grad(term, z, retain_graph=True)` and sliced
-to the visual rows. From those two slices the probe emits their L2 norms
-(`grad_norm_tir`, `grad_norm_resp`), their magnitude ratio
+**Gradient-balance diagnostic** (`--grad_balance_freq`, `ADR-018` amending
+`ADR-008` §2.7): every `freq` GLOBAL OPTIMIZER steps (firing on `final_step`
+of each accumulation window), `d(losses[visual])/dz` and `d(losses[signal])/dz`
+are taken with a non-destructive `torch.autograd.grad(term, z, retain_graph=True)`
+and sliced to the visual rows via `_dz_slice`. From those two slices the probe
+emits their L2 norms (`grad_norm_tir`, `grad_norm_resp`), their magnitude ratio
 (`grad_ratio_resp_to_tir`), and their cosine similarity (`grad_cos_resp_tir`,
 in `[-1, 1]`, guarded against zero norms). Differentiating w.r.t. a slice of
 `z` raises, so the FULL `z` is differentiated and the GRADIENT is sliced.
+`MetricLogger.synchronize_between_processes()` gathers meters in one
+`all_gather_object` collective so data-dependent omissions on one rank never
+deadlock DDP.
 
 **`target_s` is masked-only for VISUAL streams** (`MultiModalMAE._targets(x,
 stream, mask)`, `design/ADR-013-visual-clip-and-masked-cube-normalization.md`): a masked cube is
@@ -304,7 +308,7 @@ setup_for_distributed(args.rank == 0)  # suppress non-master prints
 
 DDP helpers: `get_rank`, `get_world_size`, `is_main_process`, `save_on_master`, `get_model`, `all_gather`.
 
-`MetricLogger.synchronize_between_processes()` calls `dist.all_reduce` on each meter's `(count, total)`.
+`MetricLogger.synchronize_between_processes()` gathers `{key: (count, total)}` across ranks in one `dist.all_gather_object` collective; absent keys on a rank are omitted rather than zero-filled.
 
 ---
 

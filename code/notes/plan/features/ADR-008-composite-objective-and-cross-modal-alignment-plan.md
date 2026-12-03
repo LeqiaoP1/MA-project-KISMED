@@ -774,7 +774,7 @@ Feature: Manifest resume guard and Stage-3 transfer isolation
 - **`core/multimae.py`:** the twelve §2.8 keywords; `_validate_objective()` (rules 1-6, normative
   order); `composite_active` / `objective_active` / `align_proj` / `resp_loss` constructed **before**
   `self.apply(self._init_weights)`; the composite in the decode loop (D1: the MSE term is still the
-  original `self.loss_fn` call); per-stream `z` offsets; the InfoNCE gate; `_dz_norm()` (D6); the
+  original `self.loss_fn` call); per-stream `z` offsets; the InfoNCE gate; `_dz_slice()` (D6 — superseded by `ADR-018` §2.1.B: cosine similarity + optimizer-step gating); the
   `objective` / `diagnostics` output blocks; the `[objective]` provenance line and the OFF-ADR-008
   banner; `build_pretraining_model` forwarding.
 - **Runner / engine:** twelve flags (`--align_gather_ddp` as `str2bool`); `masking.json` gains

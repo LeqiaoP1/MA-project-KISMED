@@ -202,10 +202,14 @@ L_\text{pretrain} = L_\text{tir} + \lambda_\text{resp} L_\text{resp}
   anatomy-weighted pooled encoder latents, **only** on steps with
   $K_\text{resp} > 0$. The two `align_proj.*` heads are Stage-2 only and are
   excluded from the Stage-3 transfer by construction.
-- `--grad_balance_freq` (`0`): per-`freq`-step diagnostic
-  $\lVert\nabla_z(\lambda_\text{resp}L_\text{resp})\rVert_2 /
-  \lVert\nabla_z L_\text{tir}\rVert_2$; a **logging cadence**, not an objective
-  parameter.
+- `--grad_balance_freq` (`0`): per-`freq` **global optimizer step** diagnostic
+  (fires on `final_step` of each accumulation window; `ADR-018` amending
+  `ADR-008` §2.7), emitting canonical keys `grad_norm_tir`
+  ($\lVert\nabla_{z_\text{tir}} L_\text{tir}\rVert_2$), `grad_norm_resp`
+  ($\lVert\nabla_{z_\text{tir}}(\lambda_\text{resp}L_\text{resp})\rVert_2$),
+  `grad_ratio_resp_to_tir` (magnitude ratio), and `grad_cos_resp_tir`
+  (cosine similarity $C \in [-1, 1]$ on the same `z_tir` slice, omitted on
+  zero-norm batches). A **logging cadence**, not an objective parameter.
 - There is **no spectral term on the VISUAL streams in Stage 2**: the
   2026-11-09 removal still holds for `tir` / `rgb2d`; ADR-008 reintroduced a
   band-limited spectral term for the **physiological** stream only.

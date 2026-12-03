@@ -39,17 +39,6 @@ class SmoothedValue(object):
         self.count += n
         self.total += value * n
 
-    def synchronize_between_processes(self):
-        if not is_dist_avail_and_initialized():
-            return
-        t = torch.tensor([self.count, self.total],
-                         dtype=torch.float64, device='cuda')
-        dist.barrier()
-        dist.all_reduce(t)
-        t = t.tolist()
-        self.count = int(t[0])
-        self.total = t[1]
-
     @property
     def median(self):
         d = torch.tensor(list(self.deque))
@@ -73,6 +62,8 @@ class SmoothedValue(object):
         return self.deque[-1]
 
     def __str__(self):
+        if not self.deque:
+            return f'n/a ({self.global_avg:.4f})' if self.count > 0 else 'n/a'
         return self.fmt.format(
             median=self.median, avg=self.avg, global_avg=self.global_avg,
             max=self.max, value=self.value)
@@ -104,8 +95,39 @@ class MetricLogger(object):
         return self.delimiter.join(loss_str)
 
     def synchronize_between_processes(self):
-        for meter in self.meters.values():
-            meter.synchronize_between_processes()
+        """Aggregate meter ``(count, total)`` across all DDP ranks safely.
+
+        Uses a single ``all_gather_object`` collective over the local meter
+        mapping instead of one ``barrier + all_reduce`` per meter key. This
+        prevents collective deadlocks when a data-dependent diagnostic (e.g.
+        ``grad_cos_resp_tir``, omitted on a rank whose probed batch had zero
+        respiration gradient) is present on some ranks and absent on others,
+        and averages strictly over the ranks/steps that emitted valid values.
+        """
+        if not is_dist_avail_and_initialized():
+            return
+        local = {k: (int(m.count), float(m.total))
+                 for k, m in self.meters.items()}
+        gathered = [None] * dist.get_world_size()
+        dist.all_gather_object(gathered, local)
+
+        # Preserve insertion order starting from rank 0, then any remaining keys.
+        ordered_keys = []
+        seen = set()
+        for part in gathered:
+            for k in (part or {}):
+                if k not in seen:
+                    seen.add(k)
+                    ordered_keys.append(k)
+
+        for k in ordered_keys:
+            total_count = sum(int(part[k][0]) for part in gathered
+                              if part and k in part)
+            total_sum = sum(float(part[k][1]) for part in gathered
+                            if part and k in part)
+            meter = self.meters[k]
+            meter.count = total_count
+            meter.total = total_sum
 
     def add_meter(self, name, meter):
         self.meters[name] = meter

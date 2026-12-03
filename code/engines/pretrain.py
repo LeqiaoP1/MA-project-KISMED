@@ -94,6 +94,9 @@ def train_one_epoch(model: torch.nn.Module, data_loader: Iterable,
     """
     from core.budget_masking import MODE_VIRTUAL_SENSING, REGIME_SINGLE
     from core.mask_placement import counts_generator, placement_generator
+    if int(update_freq) < 1:
+        raise ValueError(
+            f'train_one_epoch: update_freq must be >= 1; got {update_freq}.')
     model.train(True)
     metric_logger = MetricLogger(delimiter='  ')
     metric_logger.add_meter('lr', SmoothedValue(window_size=1, fmt='{value:.6f}'))
@@ -138,9 +141,18 @@ def train_one_epoch(model: torch.nn.Module, data_loader: Iterable,
             with autocast_context(amp_config):
                 if isinstance(batch, dict):
                     x = {k: v.to(device, non_blocking=True) for k, v in batch.items()}
-                    # global step index -> reproducible, rank-independent plan
+                    # global micro-batch index -> reproducible, rank-independent plan
                     global_step = (epoch * max(1, int(steps_per_epoch))
                                    + data_iter_step)
+                    # ADR-018: gate the gradient-balance probe on the GLOBAL
+                    # OPTIMIZER STEP (monotonic across epochs even when
+                    # update_freq > 1), firing only on the final micro-batch of
+                    # each accumulation window.
+                    opt_step = (
+                        start_steps + step if start_steps is not None
+                        else epoch * max(1, int(steps_per_epoch)) + step
+                    )
+                    probe_step = opt_step if final_step else None
                     out = model(
                         x,
                         counts_generator=counts_generator(
@@ -148,7 +160,7 @@ def train_one_epoch(model: torch.nn.Module, data_loader: Iterable,
                         placement_generator=placement_generator(
                             mask_base, epoch, global_step, rank=rank),
                         **({'epoch': epoch} if epoch_kwarg else {}),
-                        **({'step': global_step} if step_kwarg else {}))
+                        **({'step': probe_step} if step_kwarg else {}))
                     loss = out['loss'] / update_freq
                 else:
                     samples = batch[0].to(device, non_blocking=True)
@@ -244,9 +256,11 @@ def train_one_epoch(model: torch.nn.Module, data_loader: Iterable,
             if objective:
                 metric_logger.update(
                     **{k: float(v) for k, v in objective.items()})
-            # ... and the opt-in gradient-balance probe, which exists only on
-            # `global_step % grad_balance_freq == 0`. `step` is global, so
-            # every rank adds the same keys on the same steps.
+            # ... and the opt-in gradient-balance probe (ADR-018), which runs
+            # on `opt_step % grad_balance_freq == 0` (final accumulation step).
+            # `MetricLogger.synchronize_between_processes()` gathers meters in
+            # one collective, so data-dependent omissions (e.g. zero-norm resp
+            # on one rank) never desynchronize DDP.
             for key, value in (out.get('diagnostics') or {}).items():
                 if value is not None:
                     metric_logger.update(**{key: float(value)})
