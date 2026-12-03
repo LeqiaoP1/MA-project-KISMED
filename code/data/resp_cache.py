@@ -19,7 +19,7 @@ interpret the mask (that is ``data.resp_window``).
 
 Layout (ADR §2.1's "one shard per session", plan step 11)::
 
-    respgrid_src1000_fs100_sat9.95-1s_flat0.3-5s_run8s_v1_<sha1[:10]>/
+    respgrid_src1000_fs100_sat9.95-0.5s_flat0.3-5s_run8s_v1_<sha1[:10]>/
         params.json            # the frozen contract (--init)
         tasks/<SESSION>.npz    # THE SOURCE OF TRUTH
         skipped/<SESSION>.json # {"session","reason"} — missing/unreadable ONLY

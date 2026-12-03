@@ -18,7 +18,34 @@ dataset's clip counts at its 8 s / 2 s hop, and is not comparable with this one)
 
 ---
 
-## 1. Build
+## 1. Build (current lineage: `SAT_MIN_S = 0.5 s`, 2026-12-03)
+
+`2026-12-03`, `raw_root=/work/projects/l0003511/test`, single process, CPU only
+(following the ADR-003 amendment tightening `sat_min_s` from `1.0 s` to `0.5 s`;
+motivation and clip-level rail audit in
+`code/notes/explanation/resp_ground_truth_flatline_rail_clipping.md`):
+
+| quantity | `fs_out = 1000 Hz` (active) |
+| :--- | :--- |
+| cache key | `respgrid_src1000_fs1000_sat9.95-0.5s_flat0.3-5s_run8s_v1_3f1f08e91f` |
+| subject-tasks discovered | **1400** (140 subjects) |
+| shards written | **1399** |
+| skipped | **1** — `F082_T1`, `missing_resp_volts` |
+| missing | 0 |
+| wall time | **~0.5 min** |
+| shard bytes | **378.6 MB** |
+| `valid_frac` mean / median | **0.830 / 1.000** |
+| `valid_frac == 1.0` | **997 / 1399** |
+| wholly invalid shards (`valid_frac == 0`) | **169** |
+| sample share (valid / sat / flat / short) | **83.6% / 3.3% / 9.1% / 4.0%** |
+| parity gate (`--check 200`, seed 0) | **PASS** (200/200 bit-identical) |
+
+New loaders resolve `respgrid_src1000_fs1000_sat9.95-0.5s_flat0.3-5s_run8s_v1_3f1f08e91f`
+automatically via `find_cache`. (Both the prior `sat9.95-1s` cache
+`..._9cdddaff98` and the 100 Hz `sat9.95-0.5s` build `..._4121c11f9b` were
+removed from `$WORK_SCRATCH/resp_cache`.)
+
+### Prior build (`SAT_MIN_S = 1.0 s`, 2026-11-20 — historical baseline)
 
 `2026-11-20`, `raw_root=/work/projects/l0003511/test`, single process, CPU only:
 

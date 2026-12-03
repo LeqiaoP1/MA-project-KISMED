@@ -1,7 +1,7 @@
 # ADR-003: Precomputed Respiration Session Artefact (Whole-Session Grid + Validity Mask)
 
-- **Status**: Accepted
-- **Date**: 2026-11-20
+- **Status**: Accepted *(amended 2026-12-03: `sat_min_s` tightened `1.0 s -> 0.5 s`)*
+- **Date**: 2026-11-20 (amended 2026-12-03)
 - **Author**: Ne95ocyg
 - **Related Spec/Plan**: `code/notes/plan/features/ADR-003-resp-session-cache-plan.md`
 - **Supersedes**: `N/A`
@@ -40,7 +40,7 @@ This information makes a shard self-verifying without reopening the raw trace. I
 
 | Step | What happens | Why it is in this position |
 |---|---|---|
-| **1. Decide validity** | Inspect the **raw trace at the source rate**. Reject rail events where the magnitude exceeds 9.95 V for at least 1 s, and flatline regions covered by any 5 s window with a peak-to-peak spread below 0.3 V. | This produces one boolean mask per session, and that mask **alone** defines validity. Deciding before filtering keeps the result independent of later processing. |
+| **1. Decide validity** | Inspect the **raw trace at the source rate**. Reject rail events where the magnitude exceeds 9.95 V for at least 0.5 s, and flatline regions covered by any 5 s window with a peak-to-peak spread below 0.3 V. | This produces one boolean mask per session, and that mask **alone** defines validity. Deciding before filtering keeps the result independent of later processing. |
 | **2. Group into contiguous runs** | Find maximal valid stretches. A stretch shorter than the 8 s minimum usable run becomes a hole. | Runs are an internal mechanism and are not stored. They prevent offset estimation across a break. The session is still emitted. |
 | **3. Remove each run's offset, then resample** | Subtract each run's mean, then anti-alias resample that run onto the output grid. | No high-pass filter is used. Subtracting a constant introduces no transient, so no edge guard is needed and waveform shape and amplitude are preserved. |
 | **4. Emit** | Write the grid and mask in absolute session time. | Nothing is dropped or tested again. Invalid stretches are holes, not missing clips. |
@@ -88,7 +88,7 @@ No new training option is introduced. The artefact fixes and records the followi
 |---|---|---|
 | Source rate | **1000 Hz nominal** | **The change**: corpus constant, part of the identity (§2.3) |
 | Output grid rate | fixed when the artefact is built, recorded in each shard | Windows are addressed in this grid: `s = round(t_start · fs_out)`, `n = round(clip_seconds · fs_out)` |
-| Rail threshold / alarm duration | 9.95 V / at least 1 s | Event-based: a sample is invalid only inside a rail event at least this long, so a brief graze is kept |
+| Rail threshold / alarm duration | 9.95 V / at least 0.5 s | Event-based: a sample is invalid only inside a rail event at least this long, so brief grazes (`< 0.5 s`) are kept while severe clipped troughs (`>= 0.5 s`, e.g. `F034_T7`) are removed |
 | Flatline probe | 5 s window, 0.3 V peak-to-peak | Long enough that a 0.05 Hz breath (10 s period) cannot be mistaken for a dead channel |
 | Minimum run | 8 s | Valid runs shorter than this become holes; the session is still emitted |
 | Invalid representation | NaN, never 0 | An unmasked read fails loudly |
@@ -120,7 +120,7 @@ These are the quantities the artefact is built under, and each of them changes a
 ## 3. Falsifiable Criteria
 
 - **Criterion 1 — the mask is the sole authority.** A window of `n` samples starting at index `s` is usable if and only if every mask sample in the window is true. The indices are `s = round(t_start · fs_out)` and `n = round(clip_seconds · fs_out)`. Stored values are volts minus the mean of their run, so amplitude is preserved. A window that overlaps a hole is unusable, and no invalid sample may be silently replaced with zero. Holes are NaN, never 0, so an unmasked read fails loudly.
-- **Criterion 2 — rail rejection is event-based.** A sample is invalid only when it lies inside a rail event with magnitude above 9.95 V lasting at least 1 s. Under the current contract, a **0.5 s** graze is kept and a **1.5 s** block is removed as saturation. Both probes must reproduce these results: no sample in a sub-second contact is rejected, and no sample in a multi-second block survives.
+- **Criterion 2 — rail rejection is event-based.** A sample is invalid only when it lies inside a rail event with magnitude above 9.95 V lasting at least 0.5 s *(amended 2026-12-03 from 1.0 s; see `code/notes/explanation/resp_ground_truth_flatline_rail_clipping.md`)*. Under the current contract, a **0.25 s** graze is kept and a **0.8 s** (or **1.5 s**) block is removed as saturation, with the boundary inclusive at `0.500 s` (`0.499 s` kept, `0.500 s` rejected). Both probes must reproduce these results: no sample in a `< 0.5 s` contact is rejected, and no sample in a `>= 0.5 s` block survives.
 - **Criterion 3 — the flatline probe does not remove slow breathing.** A sample is invalid if it lies in any 5 s window whose peak-to-peak spread is below 0.3 V. A 0.05 Hz breath (10 s period) must remain valid, while a frozen or barely ringing channel must not. The 0.3 V operating point is intentional; the more costly 0.5 V alternative was rejected. This criterion fixes the operating point without claiming that the probe physically separates the two cases.
 - **Criterion 4 — per-run offset removal introduces no transient.** Remove each contiguous valid run's mean, then verify that the resampled run has no edge artefact. The recorded analytic thresholds are an out-of-band residual at 130 Hz of **2.4e-4 V** and a run-edge gradient below **1e-3 V**. Both must hold after a rebuild, so no additional invalid guard is added.
 - **Criterion 5 — the artefact encodes no consumer choice.** Rebuilding with only a different clip length or hop must leave stored samples unchanged. One artefact must therefore serve both the 2.0 s-hop and 1.0 s-hop stages. A shard must contain no window, stride, split, or normalisation choice.
@@ -157,6 +157,6 @@ These are the quantities the artefact is built under, and each of them changes a
 ## 5. Reproducibility Record
 
 - **Run / Job IDs**: `N/A`. This is a data-pipeline decision recorded before training. It is verified before the first run and uses no GPU time.
-- **Evidence Artifacts**: the built artefact and its build accounting, recorded in `code/notes/eval/dataset_inspection/resp/resp_artefact_build.md` (re-homed 2026-11-20: this artefact is **modality-independent** — one grid serves `tir_roi_resp`, `rgb_roi_resp` and the rgb2d/trimodal fusions — so its evidence does not belong under a visual lineage. The TIR dataset's clip accounting stays in `code/notes/eval/archive/tir_resp/resp_preprocess_impact.md`, where every number depends on that dataset's hop and geometry); plus the current contract values: a 0.5 s rail graze kept, a 1.5 s block removed, an out-of-band residual of 2.4e-4 V at 130 Hz, and a run-edge gradient below 1e-3 V.
+- **Evidence Artifacts**: the built artefact and its build accounting, recorded in `code/notes/eval/dataset_inspection/resp/resp_artefact_build.md` (re-homed 2026-11-20: this artefact is **modality-independent** — one grid serves `tir_roi_resp`, `rgb_roi_resp` and the rgb2d/trimodal fusions — so its evidence does not belong under a visual lineage. The TIR dataset's clip accounting stays in `code/notes/eval/archive/tir_resp/resp_preprocess_impact.md`, where every number depends on that dataset's hop and geometry); the 2026-12-03 rail-clipping audit motivating the `1.0 s -> 0.5 s` amendment in `code/notes/explanation/resp_ground_truth_flatline_rail_clipping.md` (eliminates 100% of `>= 20%`-clipped clips corpus-wide and 100% of `>= 10%`-clipped clips in Fold-0 test while keeping all 135 usable subjects including `F004`, at a 2.67% clip cost); plus the current contract values: a 0.25 s rail graze kept, a 0.8 s block removed (inclusive boundary at 0.500 s), an out-of-band residual of 2.4e-4 V at 130 Hz, and a run-edge gradient below 1e-3 V.
 - **Tests / Smoke Checks**: Criterion 1 (mask and NaN), Criteria 2 and 3 (rail and slow-breath probes), Criterion 4 (analytic residual and run-edge gradient), Criterion 5 (rebuild invariance under a different hop or clip length), Criterion 7 (no readable session missing), and the subset build in Criterion 8.
 - **Rollback / Rejection Condition**: Reopen this decision if **(a)** the measured-rate spread in Criterion 6 is large enough to change window arithmetic, **(b)** a consumer needs a window that cannot fit inside one valid run, or **(c)** the validity thresholds no longer describe the sensor's failure modes. Any change to those thresholds, the minimum run, or the source rate creates a new artefact **and** requires retraining; it must never be an in-place edit. Drop the artefact only if load-time cleaning is shown equivalent in subject-level evaluation, not merely because it is more convenient.

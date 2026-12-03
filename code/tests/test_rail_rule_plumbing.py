@@ -94,18 +94,18 @@ def _write_raw(root, resp: np.ndarray) -> str:
 
 
 def _resp_with_rail_in_the_first_second() -> np.ndarray:
-    """Healthy breathing plus a 0.5 s rail stretch at t=0.
+    """Healthy breathing plus a 0.25 s rail stretch at t=0.
 
     With an 8 s window and a 1 s hop the windows start at 0..8 s, so the stretch
     is inside the FIRST window only -> exactly 1 of the 9 clips is dropped by the
     LEGACY touch rule, and the count itself proves the hop is 1 s (a 4 s hop
-    would give 3 windows). 0.5 s is also BELOW the respiration cache's 1 s
+    would give 3 windows). 0.25 s is also BELOW the respiration cache's 0.5 s
     saturation alarm, so the cache path keeps all 9 windows -- which is what
     distinguishes the two lineages in the tests below.
     """
     y = np.full(N_RESP, -4.0)
     y += 3.0 * np.sin(2 * np.pi * 0.3 * np.arange(N_RESP) / RESP_FS)
-    y[:int(0.5 * RESP_FS)] = RAIL
+    y[:int(0.25 * RESP_FS)] = RAIL
     return y
 
 
@@ -231,7 +231,7 @@ def test_stage2_dispatch_threads_the_resp_cache(tmp_path):
     # D7: with a cache resp_fs IS the model fs, not the 1000 Hz raw nominal
     assert ds.stats['resp_fs'] == pytest.approx(100.0)
     assert ds.base.resp_len == 800
-    # the 0.5 s rail contact is shorter than the cache's 1 s saturation alarm ->
+    # the 0.25 s rail contact is shorter than the cache's 0.5 s saturation alarm ->
     # kept, so all windows survive (the legacy 9.9 V touch rule dropped one)
     assert len(ds) == 9
     assert ds.stats['clips_dropped_rail'] == 0
