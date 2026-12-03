@@ -22,7 +22,7 @@
 
 ## 1. What the gradient-balance probe actually measures
 
-Every `grad_balance_freq = 50` global training steps (`code/core/multimae.py`, lines 1258–1269 and `_dz_norm` lines 1332–1352), the model computes two non-destructive L2 norms with respect to the **visible thermal rows `z_tir`** of the post-norm shared encoder output `z`:
+Every `grad_balance_freq = 50` global optimizer steps (`code/core/multimae.py`, `forward()` probe block and `_dz_slice`; amended by `ADR-018` to also emit directional cosine similarity `grad_cos_resp_tir`), the model computes two non-destructive L2 norms with respect to the **visible thermal rows `z_tir`** of the post-norm shared encoder output `z`:
 
 $$g_{\text{tir}} = \left\|\frac{\partial \mathcal{L}_{\text{tir}}}{\partial z_{\text{tir}}}\right\|_2, \qquad g_{\text{resp}}^{(\lambda)} = \left\|\frac{\partial (\lambda_{\text{resp}}\,\mathcal{L}_{\text{resp}})}{\partial z_{\text{tir}}}\right\|_2 = \lambda_{\text{resp}}\left\|\frac{\partial \mathcal{L}_{\text{resp}}}{\partial z_{\text{tir}}}\right\|_2.$$
 

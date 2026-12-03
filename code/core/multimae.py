@@ -1252,7 +1252,7 @@ class MultiModalMAE(nn.Module):
                 total = total + sum(p.sum() * 0.0
                                     for p in self.align_proj.parameters())
 
-        # --- ADR-008 §2.7: gradient-balance diagnostic (opt-in) ------------- #
+        # --- ADR-018 (amending ADR-008 §2.7): gradient-balance probe -------- #
         # Non-destructive: `autograd.grad` never touches a parameter `.grad`.
         diagnostics = None
         if (self.training and torch.is_grad_enabled()
@@ -1337,9 +1337,9 @@ class MultiModalMAE(nn.Module):
     def _dz_slice(term, z, offset: int, count: int):
         """Detached FP32 ``d(term)/dz`` over ONE stream's rows, or ``None``.
 
-        ADR-008 §2.7's gradient-balance probe. It differentiates w.r.t. the
-        WHOLE ``z`` and then slices the **gradient**: ``z[:, o:o+k]`` is a fresh
-        slice node that no loss consumed, so
+        ADR-018 (amending ADR-008 §2.7) gradient-balance probe. Differentiates
+        w.r.t. the WHOLE ``z`` and then slices the **gradient**: ``z[:, o:o+k]``
+        is a fresh slice node that no loss consumed, so
         ``autograd.grad(term, z[:, o:o+k])`` raises ``RuntimeError: One of the
         differentiated Tensors appears to not have been used in the graph``.
 
@@ -1355,12 +1355,6 @@ class MultiModalMAE(nn.Module):
         if grad is None:
             return None
         return grad[:, offset:offset + count].detach().float()
-
-    @classmethod
-    def _dz_norm(cls, term, z, offset: int, count: int):
-        """``|| d(term)/dz ||_2`` over ONE stream's rows, or ``None``."""
-        sl = cls._dz_slice(term, z, offset, count)
-        return float(sl.norm(2)) if sl is not None else None
 
 
 # --------------------------------------------------------------------------- #

@@ -24,6 +24,7 @@ under [`../plan/features/`](../plan/features/) pairs 1-to-1 with an ADR here.
 | [`ADR-001`](ADR-001-subject-disjoint-split-and-selection.md) | Subject-disjoint 5-fold split (70/10/20) & validation-only selection | `Accepted` | [`ADR-001-subject-kfold-plan.md`](../plan/features/ADR-001-subject-kfold-plan.md) |
 | [`ADR-009`](ADR-009-resp-waveform-evaluation-protocol.md) | Subject-level respiration waveform evaluation (Hann assembly, passband, Tiers 1–3, bootstrap CI) | `Accepted` | Pre-existing baseline (`spec/03_engine_and_loss.md`, `code/evaluation/`) |
 | [`ADR-010`](ADR-010-bp4d-task-distortion-tiers.md) | BP4D+ task distortion-tier taxonomy (`low`/`moderate`/`high`) & eval stratification | `Accepted` | [`ADR-010-bp4d-task-distortion-tiers-plan.md`](../plan/features/ADR-010-bp4d-task-distortion-tiers-plan.md) |
+| [`ADR-018`](ADR-018-stage2-validation-and-gradient-balance-metrics.md) | Stage-2 deterministic validation metrics & cross-modal latent gradient-balance diagnostics (`grad_ratio_resp_to_tir`, `grad_cos_resp_tir`) | `Implemented (Pending Eval)` | [`ADR-018-stage2-validation-and-gradient-balance-metrics-plan.md`](../plan/features/ADR-018-stage2-validation-and-gradient-balance-metrics-plan.md) |
 
 ### B. Physiological Signal Artefacts
 | ADR | Research Aspect | Status | Implementation Plan / Spec |

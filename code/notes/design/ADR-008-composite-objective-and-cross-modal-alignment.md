@@ -297,7 +297,7 @@ Every precondition below must be validated before training step 0; any violation
 Any conforming run executing this ADR must record:
 
 - **Per step (training):** raw `mse_tir`, raw `mse_resp` (preserving baseline comparability), raw unweighted `resp_pearson`, `resp_spectral`, `loss_align`, and `align_active` $\in \{0, 1\}$, alongside all ADR-007 masking observables. Key sets must be fixed by configuration (never conditional on the sampled mode).
-- **Periodic gradient-balance diagnostic (opt-in via `grad_balance_freq > 0`):** Every `grad_balance_freq` steps, compute $\|\nabla_{z_{\text{tir}}} \mathcal{L}_{\text{tir}}\|_2$, $\|\nabla_{z_{\text{tir}}}(\lambda_{\text{resp}}\mathcal{L}_{\text{resp}})\|_2$, and their ratio $\|\nabla_{z_{\text{tir}}}(\lambda_{\text{resp}}\mathcal{L}_{\text{resp}})\|_2 / \|\nabla_{z_{\text{tir}}} \mathcal{L}_{\text{tir}}\|_2$ via non-destructive autograd differentiation (without mutating parameter gradient buffers). When `grad_balance_freq == 0`, zero extra differentiation cost is incurred.
+- **Periodic gradient-balance diagnostic (amended & superseded by [`ADR-018`](ADR-018-stage2-validation-and-gradient-balance-metrics.md) §2.1.B):** Originally introduced here for `grad_norm_tir`, `grad_norm_resp`, and `grad_ratio_resp_to_tir` under `grad_balance_freq > 0`. The authoritative specification — adding directional cosine similarity `grad_cos_resp_tir`, optimizer-step gating under `update_freq > 1`, and rank-safe single-collective DDP meter synchronization — now resides in `ADR-018`.
 - **Per validation pass (deterministic FP32):** Preserve per-stream raw MSE components intact and report sample-weighted composite and alignment validation averages (`resp_mse`, `resp_pearson`, `resp_spectral`, `loss_align`, `align_active`) in a dedicated objective summary block, aggregated across all distributed ranks.
 - **Per run (manifest):** Record the full resolved ADR-008 objective parameter tuple of §2.8 alongside ADR-007's masking record. Resuming a run whose stored objective parameters disagree with the current configuration must fail loudly. When all ADR-008 parameters remain at their neutral defaults, legacy manifests stay unchanged.
 
@@ -319,7 +319,7 @@ These logical parameters completely specify ADR-008. Any conforming implementati
 | `align_temperature` | $\tau$ | float | `0.07` | `0.07` | $> 0.0$ | InfoNCE cosine-similarity temperature |
 | `align_core_weight` | $w_{\text{core}}$ | float | `1.0` | `1.0` | $> 0.0$ | Pooling weight on $\mathcal{A}_{\text{core}}$ visible `tir` tokens vs. `1.0` on $\mathcal{A}_{\text{periph}}$ |
 | `align_gather_ddp` | — | bool | `true` | `true` | `true`, `false` | Gather cross-rank embeddings for global InfoNCE negatives in distributed training |
-| `grad_balance_freq` | — | int | `0` | `50` | $\ge 0$ | Step interval for gradient-balance ratio logging (`0` = disabled) |
+| `grad_balance_freq` | — | int | `0` | `50` | $\ge 0$ | Optimizer-step interval for the `ADR-018` gradient-balance probe (`0` = disabled) |
 
 Fixed geometry inherited from ADR-007 (not redefined here): `streams = {tir, resp}`, `n_budget = 200`, `clip_duration = 8.0 s`, `fs = 1000 Hz`, `seq_len = 8000`, `sig_kernel = 32` ($N_s = 250$ tokens), `spatial_patches = 36` ($6 \times 6$), `tokens_per_unit = 25`, `spatial_sampling = anatomy_aware`, `E_warm = 20`.
 

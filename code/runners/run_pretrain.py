@@ -601,7 +601,11 @@ def get_args():
     parser.add_argument('--warmup_epochs', default=40, type=int)
     parser.add_argument('--weight_decay', default=0.05, type=float)
     parser.add_argument('--clip_grad', default=0.0, type=float)
-    return parse_args_with_config(parser)
+    args = parse_args_with_config(parser)
+    if int(args.update_freq) < 1:
+        raise SystemExit(
+            f'run_pretrain: --update_freq must be >= 1; got {args.update_freq}.')
+    return args
 
 
 def pin_roi_target_norm(args) -> bool:
@@ -936,6 +940,25 @@ def write_masking_manifest(args, model, *, plan, mask_base: int,
     return record
 
 
+def epoch_wandb_payload(stats: dict, *, epoch: int, steps_per_epoch: int,
+                        epoch_seconds: float):
+    """Build the ``(payload, step)`` tuple logged per epoch to W&B.
+
+    ``train/loss`` is the per-STEP series written by the engine; the epoch mean
+    is published separately as ``train_epoch/loss`` so the two meanings never
+    share one key. Every key in ``stats`` (including ``grad_ratio_resp_to_tir``
+    and ``grad_cos_resp_tir`` when probed) is prefixed with ``train_epoch/`` on
+    the shared global optimizer step axis ``(epoch + 1) * steps_per_epoch``.
+    """
+    wb_step = (int(epoch) + 1) * max(1, int(steps_per_epoch))
+    payload = {
+        **{f'train_epoch/{k}': v for k, v in stats.items()},
+        'train_epoch/seconds': float(epoch_seconds),
+        'epoch': int(epoch),
+    }
+    return payload, wb_step
+
+
 def main(args):
     from utils import (WandbLogger, get_world_size, is_main_process,
                        resolve_amp)
@@ -1156,13 +1179,10 @@ def main(args):
         # so epoch and validation points must land on that same axis -- an
         # epoch-indexed point after a per-step one is rejected as
         # non-monotonic by the backend.
-        wb_step = (epoch + 1) * max(1, int(steps_per_epoch))
-        # ``train/loss`` is the per-STEP series written by the engine; the
-        # epoch mean is published separately as ``train_epoch/loss`` so the two
-        # meanings never share one key.
-        wandb_logger.log({**{f'train_epoch/{k}': v for k, v in stats.items()},
-                          'train_epoch/seconds': epoch_seconds,
-                          'epoch': epoch}, step=wb_step)
+        wb_payload, wb_step = epoch_wandb_payload(
+            stats, epoch=epoch, steps_per_epoch=steps_per_epoch,
+            epoch_seconds=epoch_seconds)
+        wandb_logger.log(wb_payload, step=wb_step)
 
         if tracker.should_eval(epoch):
             _t_val = time.time()
