@@ -233,8 +233,18 @@ def main(argv=None):
     counts = app.mode2_counts(sig_name)
     sig_kernel = int(cargs.sig_kernel)
 
-    from protocol import load_plan
-    plan = load_plan(a.partition)
+    from protocol import (ProtocolError, find_repeats_manifest,
+                          load_plan_checked, verify_checkpoint_partition)
+    try:
+        # ADR-019 I1/I3/I4: under a sweep this refuses test/corpus, verifies the
+        # repeat partition against repeats_manifest.json and pairs the
+        # checkpoint with its own repeat.
+        plan = load_plan_checked(a.partition, a.split)
+        in_repeat = find_repeats_manifest(
+            os.path.dirname(os.path.abspath(a.partition))) is not None
+        verify_checkpoint_partition(cargs, plan, strict_missing=in_repeat)
+    except ProtocolError as exc:
+        raise SystemExit(f'[floor] {exc}') from None
     held = set(plan.roles[a.split]) if a.split in plan.roles else None
     print(f'[floor] role      : {a.split} -> {len(held) if held else "corpus"}'
           f' subject(s) from {os.path.basename(a.partition)}')

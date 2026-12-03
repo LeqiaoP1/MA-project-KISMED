@@ -27,6 +27,21 @@ def env_or(name: str, default: str = '') -> str:
     return os.environ.get(name, default)
 
 
+class _ExplicitFlagAction(argparse.Action):
+    """Store a value AND remember that the user actually supplied it.
+
+    ``--output_dir`` defaults to ``$OUTPUT_DIR``, so after parsing there is no
+    way to tell an ambient default from an explicit flag. ADR-019 repeat mode
+    must know: an *omitted* ``--output_dir`` routes automatically to the arm's
+    ``stage2/`` directory (ignoring ``$OUTPUT_DIR``), whereas an explicit one
+    must be proven to lie inside it (I8).
+    """
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        setattr(namespace, self.dest, values)
+        setattr(namespace, f'_{self.dest}_explicit', True)
+
+
 def add_common_args(parser: argparse.ArgumentParser):
     """Flags shared by every runner."""
     parser.add_argument('--device', default='cuda', type=str)
@@ -41,8 +56,13 @@ def add_common_args(parser: argparse.ArgumentParser):
                         default=env_or('OUTPUT_DIR',
                                        os.path.join(_PROJECT_ROOT, 'output')),
                         type=str,
+                        action=_ExplicitFlagAction,
                         help='root folder for checkpoints/logs; default: '
-                             '$OUTPUT_DIR, else <project_root>/output')
+                             '$OUTPUT_DIR, else <project_root>/output. In '
+                             'ADR-019 repeat mode an omitted value is routed '
+                             'to <exp_root>/fold<k>/arms/<arm>/repeat<r>/'
+                             'stage2/ and $OUTPUT_DIR is ignored.')
+    parser.set_defaults(_output_dir_explicit=False)
     parser.add_argument('--resume', default=env_or('RESUME', ''), type=str,
                         help='checkpoint path to resume from')
     parser.add_argument('--log_wandb', action='store_true', default=False)
@@ -122,15 +142,73 @@ def add_protocol_args(parser: argparse.ArgumentParser):
                              'partition.dev.json, which can never be pooled')
 
 
+def add_repeat_args(parser: argparse.ArgumentParser):
+    """ADR-019 repeat-mode flags — declared by ``run_pretrain.py`` only.
+
+    ``--val_seed_stride`` deliberately lives on ``run_partition.py`` alone: a
+    training runner consumes a pre-materialized sweep and never mints a
+    partition (I3).
+    """
+    parser.add_argument('--repeat', default=None, type=int,
+                        help='ADR-019: repeat index r in [0, DEV_REPEATS). '
+                             'Activates load-only repeat mode: the partition is '
+                             'read from <exp_root>/fold<k>/repeat<r>/ and '
+                             'verified against repeats_manifest.json. '
+                             'Default None = standard ADR-001 behaviour.')
+    parser.add_argument('--arm_name', default=None, type=str,
+                        help='ADR-019: experimental arm/candidate name; its '
+                             'outputs live under <exp_root>/fold<k>/arms/'
+                             '<arm_name>/repeat<r>/stage2/. Required with '
+                             '--repeat.')
+
+
+def resolve_repeat_stage2_output_dir(args) -> str:
+    """Route (or verify) ``--output_dir`` for an ADR-019 repeat run (I8).
+
+    An ambient ``$OUTPUT_DIR`` is ignored: two arms must never write into one
+    directory. An explicitly supplied ``--output_dir`` is allowed only when its
+    ``realpath`` lies inside the arm's ``stage2/`` directory.
+    """
+    from protocol import ProtocolError, assert_output_dir_contained, \
+        repeat_arm_stage2_dir
+
+    exp_root = str(getattr(args, 'exp_root', '') or '').strip()
+    fold = getattr(args, 'fold', None)
+    repeat = getattr(args, 'repeat', None)
+    arm = getattr(args, 'arm_name', None)
+    if not exp_root or fold is None or repeat is None:
+        raise SystemExit(
+            'ADR-019 repeat mode needs --exp_root, --fold and --repeat.')
+    try:
+        stage2_dir = repeat_arm_stage2_dir(exp_root, int(fold), arm,
+                                          int(repeat))
+        if getattr(args, '_output_dir_explicit', False):
+            args.output_dir = assert_output_dir_contained(
+                args.output_dir, stage2_dir, label='--output_dir')
+            print(f'[adr019] --output_dir contained in {stage2_dir}')
+        else:
+            args.output_dir = stage2_dir
+            print(f'[adr019] --output_dir routed to {stage2_dir} '
+                  f'(ambient $OUTPUT_DIR ignored)')
+    except ProtocolError as exc:
+        raise SystemExit(f'[adr019] {exc}') from None
+    return args.output_dir
+
+
 def load_or_create_plan(args, *, stage: str = ''):
     """Read ``<exp_root>/fold<k>/partition.json``, creating it on first use (D4).
 
     Both stages and the standalone utility converge on ONE file, so a Stage-3
     run can never be paired with a Stage-2 encoder from a different partition:
     a differing digest is a hard error inside ``protocol.save_plan``.
+
+    In ADR-019 repeat mode (``--repeat``) this is **load-only**: the repeat
+    partition is read from the sweep and verified against
+    ``repeats_manifest.json``; a missing record aborts instead of splitting the
+    corpus again (I3).
     """
     from data.universe import corpus_subjects
-    from protocol import build_plan, load_plan, save_plan
+    from protocol import ProtocolError, build_plan, load_plan, save_plan
 
     exp_root = str(getattr(args, 'exp_root', '') or '').strip()
     if not exp_root:
@@ -142,6 +220,32 @@ def load_or_create_plan(args, *, stage: str = ''):
     if fold is None:
         raise SystemExit('--fold is required (0 .. K-1).')
     dev_smoke = bool(getattr(args, 'dev_smoke', False))
+
+    repeat = getattr(args, 'repeat', None)
+    if repeat is not None:
+        from protocol import load_repeat_plan
+        if getattr(args, 'val_seed', None) is not None:
+            raise SystemExit(
+                '[adr019] --val_seed is forbidden with --repeat: repeat seeds '
+                'come from the sweep manifest (s_val + r*S). Re-run '
+                'run_partition.py --emit_repeats to change them.')
+        if int(getattr(args, 'eval_freq', 5) or 0) <= 0:
+            raise SystemExit(
+                '[adr019] --eval_freq 0 is forbidden in repeat mode: every '
+                'repeat must emit deterministic validation records so the 5 '
+                'repeats can be compared (ADR-019 I5).')
+        try:
+            plan, _manifest = load_repeat_plan(
+                exp_root, int(fold), int(repeat),
+                split_seed=int(getattr(args, 'split_seed', 42)),
+                split_stratify=str(getattr(args, 'split_stratify', 'sex')),
+                dev_smoke=dev_smoke)
+        except ProtocolError as exc:
+            raise SystemExit(f'[adr019] {exc}') from None
+        print(f'[protocol] ADR-019 repeat {int(repeat)} partition '
+              f'{plan.digest[:12]} (load-only)')
+        return plan
+
     path = partition_path(exp_root, fold, dev_smoke)
 
     def _describe(plan) -> str:
@@ -227,6 +331,11 @@ def parse_args_with_config(parser: argparse.ArgumentParser, argv=None):
                 f'top level, got {type(cfg).__name__}.')
         _check_config_keys(parser, cfg, cfg_args.config)
         parser.set_defaults(**cfg)
+        if 'output_dir' in cfg:
+            # A YAML ``output_dir`` is an explicit choice: ADR-019 repeat mode
+            # must contain it inside the arm's stage2/ directory, not silently
+            # replace it with the automatic route.
+            parser.set_defaults(_output_dir_explicit=True)
     return parser.parse_args(remaining)
 
 

@@ -94,6 +94,14 @@ def main(args):
     # <project_root>/models/initial; '' / 'none' and existing paths pass through.
     from models.pretrained import resolve_encoder_weights
     args.finetune = resolve_encoder_weights(args.finetune)
+    # ADR-019 I8: non-local specs are resolved to local paths/'' above, so a
+    # sweep checkpoint is detectable here and must never enter a downstream run.
+    if args.finetune:
+        from protocol import ProtocolError, assert_not_adr019_downstream
+        try:
+            assert_not_adr019_downstream(args.finetune, label='--finetune')
+        except ProtocolError as exc:
+            raise SystemExit(f'[finetune] {exc}') from None
 
     # ----- model ---------------------------------------------------------- #
     from models import create_model

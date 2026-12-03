@@ -22,10 +22,11 @@ import torch
 
 from engines import train_one_epoch_pretrain
 from engines.pretrain import evaluate_pretrain
-from runners._common import (add_common_args, add_protocol_args,
+from runners._common import (add_common_args, add_protocol_args, add_repeat_args,
                              check_loader_not_empty, env_or, get_rank,
                              init_env, load_or_create_plan, make_data_loader,
-                             parse_args_with_config)
+                             parse_args_with_config,
+                             resolve_repeat_stage2_output_dir)
 
 
 def str2bool(value) -> bool:
@@ -52,6 +53,10 @@ def get_args():
     parser = argparse.ArgumentParser('Project MAE pre-training', add_help=True)
     add_common_args(parser)
     add_protocol_args(parser)
+    # ADR-019: --repeat / --arm_name (load-only repeat mode). Declared only
+    # here: a training runner consumes a pre-materialized sweep and never mints
+    # a partition, so --val_seed_stride stays on run_partition.py.
+    add_repeat_args(parser)
 
     # model
     parser.add_argument('--model', default='project_multimae_base', type=str,
@@ -963,6 +968,13 @@ def main(args):
     from utils import (WandbLogger, get_world_size, is_main_process,
                        resolve_amp)
 
+    # ADR-019 (I8): an omitted --output_dir is routed to the arm's stage2/
+    # directory and an explicit one must lie inside it; ambient $OUTPUT_DIR is
+    # ignored so two arms can never share a directory. Must run before any
+    # file is written (masking.json, checkpoints, W&B run).
+    if getattr(args, 'repeat', None) is not None:
+        resolve_repeat_stage2_output_dir(args)
+
     device = init_env(args)
     amp_config = resolve_amp(getattr(args, 'amp_dtype', 'none'), device)
     print(f'[amp] {amp_config.describe()}')
@@ -1189,11 +1201,23 @@ def main(args):
             val = evaluate_pretrain(model, data_loader_val, device,
                                     mask_base=mask_base, epoch=epoch)
             improved = tracker.observe(epoch, val['val_loss'])
+            # ADR-019 I5: the realized (clip-surviving) validation subject
+            # count is what the repeat aggregator uses for the overlap
+            # correction; it can be smaller than len(plan.roles['val']) when a
+            # valid subject has no surviving clip (139 vs 133 on TIR-RESP).
+            _val_subjects = set()
+            for entry in getattr(dataset_val, 'entries', []):
+                meta = entry if isinstance(entry, dict) else (
+                    entry[0] if isinstance(entry, (tuple, list)) and entry else {})
+                subj = str(meta.get('subject', '') if isinstance(meta, dict) else '')
+                if subj:
+                    _val_subjects.add(subj)
             record = make_eval_record(
                 epoch=epoch, value_kind=tracker.criterion,
                 criterion_value=val['val_loss'],
                 counts={'clips': val['n_samples'],
-                        'subjects': len(plan.roles['val'])},
+                        'subjects': len(plan.roles['val']),
+                        'val_subjects_realized': len(_val_subjects)},
                 seed={'val_seed': plan.val_seed, 'mask_base': mask_base},
                 components=val['components'], pinned=val['pinned'],
                 role_digest=plan.digest)
@@ -1258,5 +1282,12 @@ def main(args):
 
 
 if __name__ == '__main__':
+    from protocol import ProtocolError
+
     args = get_args()
-    main(args)
+    try:
+        main(args)
+    except ProtocolError as exc:
+        # ADR-001/ADR-019 refusals leave one message and a non-zero status, not
+        # a traceback: Slurm logs stay readable and the sweep stops at once.
+        raise SystemExit(f'[protocol] {exc}') from None

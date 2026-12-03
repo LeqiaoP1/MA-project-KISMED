@@ -466,14 +466,52 @@ def get_args():
     return p.parse_args()
 
 
+def _refuse_adr019_roots(args, folds) -> None:
+    """ADR-019 I8: a development sweep is never pooled into a 5-fold report.
+
+    Both modes are checked: ``--exp_root`` directly and the legacy
+    ``--root``/``--run_prefix`` mode through each resolved fold directory and
+    every ancestor (a sweep manifest sits at ``<dev_root>/fold<k>/``).
+    """
+    from protocol import ProtocolError, find_repeats_manifest
+
+    candidates = []
+    if getattr(args, 'exp_root', ''):
+        exp_root = os.path.abspath(args.exp_root)
+        candidates.append(exp_root)
+        for k in folds:
+            candidates.append(os.path.join(exp_root, f'fold{int(k)}'))
+        if os.path.isdir(exp_root):
+            for entry in sorted(os.listdir(exp_root)):
+                full = os.path.join(exp_root, entry)
+                if os.path.isdir(full) and entry.startswith('fold'):
+                    candidates.append(full)
+    if getattr(args, 'root', ''):
+        candidates.append(os.path.abspath(args.root))
+        for k in folds:
+            candidates.append(_fold_dir(args.root, args.run_prefix, k))
+    for path in candidates:
+        try:
+            manifest = find_repeats_manifest(path)
+        except ProtocolError as exc:
+            raise SystemExit(f'[kfold] {exc}') from None
+        if manifest:
+            raise SystemExit(
+                f'[kfold] {path} belongs to the ADR-019 development sweep at '
+                f'{manifest}. Sweep artifacts are non-poolable '
+                f'(report_poolable: false): re-train the selected Stage-2 '
+                f'configuration under ADR-001 before 5-fold reporting (I8).')
+
+
 def main(args):
     band = (tuple(float(x) for x in args.band.split(',')) if args.band
             else ((1.0, 2.5) if args.waveform == 'bp' else (0.1, 0.6)))
     folds = [int(k) for k in str(args.folds).split(',') if k.strip()]
-
     # ADR-001 mode: the evidence lives under <exp_root>/fold<k>. Everything the
     # gate checks (one partition, one selection rule, all folds scored) is
     # invisible to --root/--run_prefix, which is why that mode is legacy.
+    _refuse_adr019_roots(args, folds)
+
     protocol_block = {}
     fold_dirs = {}
     if getattr(args, 'exp_root', ''):
