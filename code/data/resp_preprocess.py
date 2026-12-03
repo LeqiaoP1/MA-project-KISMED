@@ -77,7 +77,7 @@ FS_IN = 1000.0
 FS_OUT_DEFAULT = 100.0
 
 SAT_V = 9.95          #: rail threshold, magnitude in volts
-SAT_MIN_S = 1.0       #: a rail contact SHORTER than this is KEPT (event-based)
+SAT_MIN_S = 0.5       #: a rail contact SHORTER than this is KEPT (event-based)
 FLAT_WINDOW_S = 5.0   #: flatline probe length — long enough that 0.05 Hz survives
 #: NOTE the exact boundary the 5 s probe implies: at the extremum of a sine of
 #: frequency f and amplitude A, the peak-to-peak spread over a window w is

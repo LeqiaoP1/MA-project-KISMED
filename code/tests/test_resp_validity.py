@@ -24,36 +24,36 @@ def sine(seconds: float, freq: float = 0.3, amp: float = 1.0,
 # G2 — a rail SAMPLE is not invalid; a rail EVENT is
 # --------------------------------------------------------------------------- #
 def test_short_rail_graze_is_kept():
-    """0.5 s above 9.95 V is a contact, not saturation: every sample stays valid."""
+    """0.25 s above 9.95 V is a contact, not saturation: every sample stays valid."""
     x = sine(20.0)
-    x[5000:5500] = -10.0                     # 0.5 s at the clamp
+    x[5000:5250] = -10.0                     # 0.25 s at the clamp (< 0.5 s)
     mask, cause = rpp.validity_mask(x, fs_in=FS, min_run_s=1.0)
-    assert mask[5000:5500].all(), 'a sub-second graze must be KEPT (ADR Criterion 2)'
-    assert (cause[5000:5500] == rpp.CAUSE_VALID).all()
+    assert mask[5000:5250].all(), 'a < 0.5 s graze must be KEPT (ADR Criterion 2)'
+    assert (cause[5000:5250] == rpp.CAUSE_VALID).all()
 
 
 def test_multi_second_rail_block_is_removed():
-    """1.5 s at the clamp is saturation: every sample of the event is invalid."""
+    """0.8 s at the clamp is saturation: every sample of the event is invalid."""
     x = sine(20.0)
-    x[5000:6500] = -10.0                     # 1.5 s
+    x[5000:5800] = -10.0                     # 0.8 s (>= 0.5 s)
     mask, cause = rpp.validity_mask(x, fs_in=FS, min_run_s=1.0)
-    assert not mask[5000:6500].any(), 'a >= 1 s block must be removed entirely'
-    assert (cause[5000:6500] == rpp.CAUSE_SAT).all()
+    assert not mask[5000:5800].any(), 'a >= 0.5 s block must be removed entirely'
+    assert (cause[5000:5800] == rpp.CAUSE_SAT).all()
     # and nothing outside the event is touched
-    assert mask[:5000].all() and mask[6500:].all()
+    assert mask[:5000].all() and mask[5800:].all()
 
 
 def test_rail_event_boundary_is_inclusive_at_threshold():
     """Exactly ``sat_min_s`` invalidates; one sample less does not."""
     x = sine(20.0)
-    x[5000:6000] = 9.99                      # exactly 1.000 s
+    x[5000:5500] = 9.99                      # exactly 0.500 s
     m_full, _ = rpp.validity_mask(x, fs_in=FS, min_run_s=1.0)
-    assert not m_full[5000:6000].any()
+    assert not m_full[5000:5500].any()
 
     x2 = sine(20.0)
-    x2[5000:5999] = 9.99                     # 0.999 s
+    x2[5000:5499] = 9.99                     # 0.499 s
     m_short, _ = rpp.validity_mask(x2, fs_in=FS, min_run_s=1.0)
-    assert m_short[5000:5999].all()
+    assert m_short[5000:5499].all()
 
 
 def test_rail_threshold_is_magnitude_and_excludes_below():

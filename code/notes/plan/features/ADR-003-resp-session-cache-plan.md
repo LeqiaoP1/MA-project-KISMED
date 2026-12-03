@@ -7,7 +7,7 @@
 > **Scope.** One decision is implemented: clean each session **once, offline**, into a cached
 > artefact holding a **whole-session signal grid** plus a **per-sample validity mask** in
 > absolute session time, and make every consumer read that artefact instead of the raw trace.
-> The fixed inputs are the ADR's numbers (9.95 V / 1 s rail, 5 s / 0.3 V flatline, 8 s minimum
+> The fixed inputs are the ADR's numbers (9.95 V / 0.5 s rail *(amended 2026-12-03 from 1.0 s)*, 5 s / 0.3 V flatline, 8 s minimum
 > run, 1000 Hz nominal source rate). None of them is re-opened here.
 >
 > **Explicitly outside this plan.** Clip length, hop, stride, split, fold, task subset,
@@ -58,9 +58,14 @@
 > of sessions, ≈1000 Hz for ~23 %), so it cannot fix the reopening tolerance,
 > which therefore **stays `[TODO: verify]`**; respiratory physiology arbitrates
 > for the nominal rate (median spectral peak 14.6 bpm at 1000 Hz vs 5.7 bpm at
-> 390 Hz, 100 % vs 10.5 % of sessions inside 8-30 bpm). Numbers, tables and the
-> "what must not be read from this" list: `notes/eval/dataset_inspection/resp/resp_artefact_build.md`
-> §"build accounting (2026-11-20)".
+> 390 Hz, 100 % vs 10.5 % of sessions inside 8-30 bpm).
+> **Amendment (2026-12-03):** `SAT_MIN_S` was tightened `1.0 s -> 0.5 s` based on
+> `notes/explanation/resp_ground_truth_flatline_rail_clipping.md`. Rebuilt cache
+> on `$WORK_SCRATCH/resp_cache`:
+> `respgrid_src1000_fs1000_sat9.95-0.5s_flat0.3-5s_run8s_v1_3f1f08e91f` (378.6 MB,
+> **1399 shards / 1 skip**, `valid_frac` mean **0.830**, `--check 200` **PASS**).
+> Numbers, tables and the "what must not be read from this" list:
+> `notes/eval/dataset_inspection/resp/resp_artefact_build.md`.
 
 ---
 
@@ -135,7 +140,7 @@ Three rules on the boundaries:
 | `fs_in` | `1000` (**nominal**) | grid mapping |
 | `fs_out` | build parameter (default `100`) | the grid consumers address |
 | `sat_v` | `9.95` | mask |
-| `sat_min_s` | `1.0` | mask (a shorter contact is **kept**) |
+| `sat_min_s` | `0.5` *(amended 2026-12-03 from `1.0`)* | mask (a shorter contact is **kept**) |
 | `flat_window_s` | `5.0` | mask |
 | `flat_ptp_v` | `0.3` | mask |
 | `min_run_s` | `8.0` | mask + holes |
@@ -197,12 +202,12 @@ suite must stay green at every step.
 1. `data/resp_preprocess.py` module docstring carries §4.1–§4.4 verbatim (it is the code-side
    copy of the ADR; the ADR stays the authority).
 2. Constants live next to the header, one per key field, so the key is derived from them and
-   never restated: `FS_IN = 1000.0`, `SAT_V = 9.95`, `SAT_MIN_S = 1.0`, `FLAT_WINDOW_S = 5.0`,
+   never restated: `FS_IN = 1000.0`, `SAT_V = 9.95`, `SAT_MIN_S = 0.5`, `FLAT_WINDOW_S = 5.0`,
    `FLAT_PTP_V = 0.3`, `MIN_RUN_S = 8.0`, `RESAMPLE_TAPS_PER_PHASE = 10`, `RESAMPLE_KIND`, and the
    five cause codes. `R_src` is **computed** from `taps_per_phase` and `up/down` (A7), never a
    second constant that could disagree with the filter.
 3. **No binary fixture is committed.** A `synthetic_session()` helper builds a trace with a
-   known answer at every boundary: a 0.3 Hz breathing sine, one 0.5 s rail graze, one 1.5 s
+   known answer at every boundary: a 0.3 Hz breathing sine, one 0.25 s rail graze, one 0.8 s (or 1.5 s)
    rail block, one 6 s frozen stretch, one sub-sample gap, one 6 s tail run. Every gate below
    states its own window of that trace, so an off-by-one cannot hide.
 
@@ -293,7 +298,7 @@ are not shrunk), G1b (`mask ⇔ cause`).
     `shard_path`. Failure messages name the differing field and the rebuild command.
 11. Layout, mirroring the ADR's "one shard per session":
    ```
-   respgrid_src1000_fs100_sat9.95-1s_flat0.3-5s_run8s_v1_<sha1(params)[:10]>/
+   respgrid_src1000_fs100_sat9.95-0.5s_flat0.3-5s_run8s_v1_<sha1(params)[:10]>/
        params.json          # the frozen contract (--init writes it; build refuses a mismatch)
        tasks/<SUBJECT>_<TASK>.npz
        skipped/<SUBJECT>_<TASK>.json   # {"session","reason"} — missing/unreadable ONLY
@@ -516,10 +521,10 @@ cd code && ../.env/bin/python -m pytest -q tests/test_resp_*.py
 ## 11. BDD use cases
 
 **Feature 1 — rail rejection is event-based**
-- **Given** a raw trace at 1000 Hz containing a 0.5 s block above 9.95 V and a 1.5 s block below −9.95 V
+- **Given** a raw trace at 1000 Hz containing a 0.25 s block above 9.95 V and a 0.8 s block below −9.95 V
 - **When** the validity mask is computed
-- **Then** the 0.5 s block is **valid** (cause `0`)
-- **And** every sample of the 1.5 s block is **invalid** (cause `1`)
+- **Then** the 0.25 s block is **valid** (cause `0`)
+- **And** every sample of the 0.8 s block is **invalid** (cause `1`)
 
 **Feature 2 — the flatline probe spares breathing**
 - **Given** a 0.05 Hz sine of 1 V amplitude
