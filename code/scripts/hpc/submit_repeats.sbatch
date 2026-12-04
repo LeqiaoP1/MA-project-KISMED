@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=adr019_repeat
 #SBATCH --partition=acc
+#SBATCH --nodes=1
 #SBATCH --gres=gpu:a100:4
 #SBATCH --ntasks=4
+#SBATCH --ntasks-per-node=4
 #SBATCH --cpus-per-task=16
 #SBATCH --mem-per-cpu=4G
 #SBATCH --time=24:00:00
@@ -106,7 +108,7 @@ CMD=(
   "$@"
 )
 if [ "${NTASKS}" -gt 1 ]; then
-  exec "${SRUN}" --ntasks="${NTASKS}" "${CMD[@]}"
+  exec "${SRUN}" --ntasks="${NTASKS}" --ntasks-per-node="${NTASKS}" "${CMD[@]}"
 else
   exec "${CMD[@]}"
 fi

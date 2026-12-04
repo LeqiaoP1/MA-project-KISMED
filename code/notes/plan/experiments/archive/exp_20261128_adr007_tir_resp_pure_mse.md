@@ -1,4 +1,7 @@
-# EXP-20261128-01: Matched Two-Stream TIR-ROI + RESP Stage-2 Pure-MSE Comparator (ADR-007 Fold-0)
+# EXP-20261128-01: Matched Two-Stream TIR-ROI + RESP Stage-2 Pure-MSE Comparator (ADR-007 Fold-0) *(Archived — Superseded)*
+
+> **Status: Archived (2026-12-03) — Superseded by [`EXP-20261203-01`](../exp_20261203_adr007_tir_resp_pure_mse.md).**
+> Preserved read-only for provenance of the completed Fold-0 FP32 (`signal_weight = 0.5`) pure-MSE comparator recorded in [`adr007_pure_mse_fold0.md`](../../../eval/baselines/tir_resp/adr007_pure_mse_fold0.md). Active pure-MSE runs (`signal_weight = 1.0`, `scattered`, `bf16`, `ADR-019`) are governed by [`exp_20261203_adr007_tir_resp_pure_mse.md`](../exp_20261203_adr007_tir_resp_pure_mse.md).
 
 - **Experiment ID**: `EXP-20261128-01`
 - **Author**: LeqiaoP1

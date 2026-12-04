@@ -1,4 +1,7 @@
-# EXP-20261129-03: Fold-0 Symmetric InfoNCE Alignment Ablation (`λ_align = 0.0` vs. `0.5`)
+# EXP-20261129-03: Fold-0 Symmetric InfoNCE Alignment Ablation (`λ_align = 0.0` vs. `0.5`) *(Archived — Superseded)*
+
+> **Status: Archived (2026-12-03) — Superseded by [`EXP-20261203-02`](../exp_20261203_adr008_composite_sw1_noalign.md).**
+> Preserved read-only for provenance of the completed Fold-0 FP32 (`signal_weight = 5.0`, `λ_align = 0.0`) InfoNCE ablation recorded in [`adr008_infonce_ablation_fold0.md`](../../../eval/baselines/tir_resp/adr008_infonce_ablation_fold0.md). Active `ADR-008` runs (`signal_weight = 1.0`, `align_weight = 0.0`, `bf16`, `ADR-019`) are governed by [`exp_20261203_adr008_composite_sw1_noalign.md`](../exp_20261203_adr008_composite_sw1_noalign.md).
 
 - **Experiment ID**: `EXP-20261129-03`
 - **Author**: LeqiaoP1
